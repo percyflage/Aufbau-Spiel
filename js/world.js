@@ -3,7 +3,7 @@
   const N = G.CFG.MAP_SIZE;
   const W = (G.world = {
     N,
-    tiles: new Uint8Array(N * N),     // 0 Wasser, 1 Sand, 2 Gras
+    tiles: new Uint8Array(N * N),     // 0 Wasser, 1 Sand, 2 Gras, 3 Gebirge
     variant: new Uint8Array(N * N),
     explored: new Uint8Array(N * N),
     nature: new Map(),                // idx -> {kind:'tree'|'rock'|'bush', ...}
@@ -62,6 +62,13 @@
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++)
         if (!W.isLand(x + i, y + j)) { W.tiles[W.idx(x, y)] = 1; j = i = 2; }
     }
+    // Gebirge im Norden (nur dort können Minen stehen)
+    const mc = (W.mountainCenter = [W.hqPos[0] - 6, W.hqPos[1] - 9]), mtn = [];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (!W.isLand(x, y)) continue;
+      const d = Math.hypot((x + 0.5 - mc[0]) / 4.2, (y + 0.5 - mc[1]) / 3.4) + (n2(x / N, y / N) - 0.5) * 0.6;
+      if (d < 1) { W.tiles[W.idx(x, y)] = 3; mtn.push([x, y]); }
+    }
     // Wald östlich des Hauptquartiers
     const fc = [W.hqPos[0] + 8, W.hqPos[1] + 1];
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -83,6 +90,15 @@
       if (d < 3.6 && r() < (d < 2 ? 0.75 : 0.45)) W.nature.set(W.idx(x, y), { kind: 'rock', x, y, v: Math.floor(r() * 2), big: true, amount: 8 });
     }
     for (const n of W.nature.values()) if (n.kind === 'rock' && !n.amount) n.amount = 3;
+    // Erz- und Kohleadern sowie Felsspitzen im Gebirge
+    mtn.sort(() => r() - 0.5);
+    let ore = 0, coal = 0;
+    for (const [x, y] of mtn) {
+      const i = W.idx(x, y);
+      if (ore < 3 && r() < 0.3) { W.nature.set(i, { kind: 'vein', res: 'ore', x, y, amount: G.CFG.VEIN_AMOUNT }); ore++; }
+      else if (coal < 3 && r() < 0.3) { W.nature.set(i, { kind: 'vein', res: 'coal', x, y, amount: G.CFG.VEIN_AMOUNT }); coal++; }
+      else if (r() < 0.3) W.nature.set(i, { kind: 'peak', x, y, v: Math.floor(r() * 2) });
+    }
   };
 
   // ---------- Nebel ----------
@@ -165,9 +181,9 @@
     for (let s = 0; s < 2 * N - 1; s++) for (let x = 0; x < N; x++) {
       const y = s - x; if (y < 0 || y >= N || !W.isLand(x, y)) continue;
       const [tx, ty] = W.tileTop(x, y), t = W.tiles[W.idx(x, y)], v = W.variant[W.idx(x, y)];
-      g.drawImage(t === 2 ? S.grass[v] : S.sand[v & 1], tx - 16, ty);
-      if (!W.isLand(x + 1, y)) g.drawImage(t === 2 ? S.cliffR : S.cliffSandR, tx - 16, ty);
-      if (!W.isLand(x, y + 1)) g.drawImage(t === 2 ? S.cliffL : S.cliffSandL, tx - 16, ty);
+      g.drawImage(t === 3 ? S.mountain[v & 1] : t === 2 ? S.grass[v] : S.sand[v & 1], tx - 16, ty);
+      if (!W.isLand(x + 1, y)) g.drawImage(t === 1 ? S.cliffSandR : S.cliffR, tx - 16, ty);
+      if (!W.isLand(x, y + 1)) g.drawImage(t === 1 ? S.cliffSandL : S.cliffL, tx - 16, ty);
       if (W.road[W.idx(x, y)]) g.drawImage(S.road[W.roadMask(x, y)], tx - 16, ty);
     }
     W.terrain = c; W.terrainDirty = false;

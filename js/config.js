@@ -29,38 +29,58 @@ G.CFG = {
   BIRTH_INTERVAL: 20,    // Sekunden zwischen zwei neuen Bewohnern
   UPGRADE_TIME: 16,      // Sekunden Bauzeit für eine Ausbaustufe
   REFUND: 0.5,           // Anteil der Baukosten beim Abriss fertiger Gebäude
+  VEIN_AMOUNT: 30,       // Erz/Kohle pro Ader im Gebirge
+  HOUSE_CHECK: 10,       // Sekunden: Wohnhaus prüft, ob es aufsteigen kann
+  HOUSE_NEED: 120,       // Sekunden: Bürgerhaus verbraucht seine Bedürfnisse
+  AUTOSAVE: 20,          // Sekunden zwischen automatischen Speicherungen
+  SPEEDS: [1, 2, 4],     // wählbare Spielgeschwindigkeiten
 };
 
-// Rohstoff-Kategorien
+// Rohstoff-Kategorien und Untergruppen
 G.RES_CATS = {
-  material: 'Baumaterialien',
+  material: 'Baumaterialien & Waren',
   food: 'Nahrungsmittel',
 };
-// Rohstoffe. food = Sekunden, die ein Stück satt hält (essbar); ohne food = Zutat zum Weiterverarbeiten
+G.RES_SUBS = {
+  build: 'Baustoffe', metal: 'Bergbau & Metall', textile: 'Textil',
+  eat: 'Essbar', ingredient: 'Zutaten', drink: 'Getränke',
+};
+// Rohstoffe. food = Sekunden, die ein Stück satt hält (essbar)
 G.RESOURCES = {
-  wood:   { name: 'Holz',   cat: 'material', start: 10 },
-  stone:  { name: 'Stein',  cat: 'material', start: 6 },
-  bread:  { name: 'Brot',   cat: 'food', food: 150, start: 0 },
-  cheese: { name: 'Käse',   cat: 'food', food: 120, start: 0 },
-  meat:   { name: 'Fleisch', cat: 'food', food: 100, start: 0 },
-  fish:   { name: 'Fisch',  cat: 'food', food: 60, start: 0 },
-  wheat:  { name: 'Weizen', cat: 'food', start: 0 },
-  flour:  { name: 'Mehl',   cat: 'food', start: 0 },
-  milk:   { name: 'Milch',  cat: 'food', start: 0 },
+  wood:   { name: 'Holz',     cat: 'material', sub: 'build', start: 10 },
+  stone:  { name: 'Stein',    cat: 'material', sub: 'build', start: 6 },
+  tools:  { name: 'Werkzeug', cat: 'material', sub: 'metal', start: 8 },
+  ore:    { name: 'Erz',      cat: 'material', sub: 'metal', start: 0 },
+  coal:   { name: 'Kohle',    cat: 'material', sub: 'metal', start: 0 },
+  iron:   { name: 'Eisen',    cat: 'material', sub: 'metal', start: 0 },
+  wool:   { name: 'Wolle',    cat: 'material', sub: 'textile', start: 0 },
+  cloth:  { name: 'Stoff',    cat: 'material', sub: 'textile', start: 0 },
+  bread:  { name: 'Brot',     cat: 'food', sub: 'eat', food: 150, start: 0 },
+  cheese: { name: 'Käse',     cat: 'food', sub: 'eat', food: 120, start: 0 },
+  meat:   { name: 'Fleisch',  cat: 'food', sub: 'eat', food: 100, start: 0 },
+  fish:   { name: 'Fisch',    cat: 'food', sub: 'eat', food: 60, start: 0 },
+  wheat:  { name: 'Weizen',   cat: 'food', sub: 'ingredient', start: 0 },
+  flour:  { name: 'Mehl',     cat: 'food', sub: 'ingredient', start: 0 },
+  milk:   { name: 'Milch',    cat: 'food', sub: 'ingredient', start: 0 },
+  water:  { name: 'Wasser',   cat: 'food', sub: 'ingredient', start: 0 },
+  beer:   { name: 'Bier',     cat: 'food', sub: 'drink', start: 0 },
 };
 
 // Gebäude-Kategorien für das Baumenü
 G.BUILD_CATS = {
   material: 'Baumaterial',
   food: 'Nahrung',
+  living: 'Wohnen & Waren',
   logistics: 'Lager & Transport',
 };
 
-// Gebäude-Definitionen. job = Beruf des Bewohners (Logik in entities.js -> JOBS)
+// Gebäude-Definitionen. job = Beruf (Logik in entities.js -> JOBS)
+// inputs = Zutaten pro Arbeitsgang ({ food: 1 } = beliebige Nahrung), outPer = Waren pro Arbeitsgang
+// terrain: 'mountain' = nur im Gebirge baubar; unlock: 'citizens' = erst mit einem Bürgerhaus
 G.BUILDINGS = {
   hq: { name: 'Hauptquartier', size: 2, sight: 7, buildable: false, storage: true,
     // Ausbaustufen: cap = Platz pro Rohstoff, house = Wohnplätze, cost = Kosten für diese Stufe
-    levels: [{ cap: 40, house: 25 }, { cap: 80, house: 40, cost: { wood: 12, stone: 8 } }, { cap: 120, house: 55, cost: { wood: 20, stone: 15 } }] },
+    levels: [{ cap: 40, house: 15 }, { cap: 80, house: 20, cost: { wood: 12, stone: 8 } }, { cap: 120, house: 25, cost: { wood: 20, stone: 15 } }] },
   lumberjack: {
     name: 'Holzfällerhütte', cat: 'material', desc: 'Ein Holzfäller fällt Bäume in der Nähe und liefert Holz.',
     size: 1, sight: 4, buildable: true, cost: { wood: 4, stone: 2 }, buildTime: 14,
@@ -76,10 +96,40 @@ G.BUILDINGS = {
     size: 1, sight: 4, buildable: true, cost: { wood: 5 }, buildTime: 15,
     job: 'stonecutter', jobName: 'Steinmetz', produces: 'stone', from: ['rock', 'Fels'], workRadius: 4, workTime: 5, restTime: 3,
   },
+  coalmine: {
+    name: 'Kohlemine', cat: 'material', desc: 'Nur im Gebirge. Bergleute fördern Kohle aus einer Kohleader – mit Nahrung.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 6, stone: 2 }, buildTime: 16, terrain: 'mountain',
+    job: 'miner', jobName: 'Bergmann', produces: 'coal', inputs: { food: 1 }, outPer: 2, vein: 'coal', from: ['coalVein', 'Kohleader'], workRadius: 2, workTime: 8, restTime: 1.5,
+  },
+  oremine: {
+    name: 'Erzmine', cat: 'material', desc: 'Nur im Gebirge. Bergleute fördern Erz aus einer Erzader – mit Nahrung.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 6, stone: 2 }, buildTime: 16, terrain: 'mountain',
+    job: 'miner', jobName: 'Bergmann', produces: 'ore', inputs: { food: 1 }, outPer: 2, vein: 'ore', from: ['oreVein', 'Erzader'], workRadius: 2, workTime: 8, restTime: 1.5,
+  },
+  smelter: {
+    name: 'Schmelze', cat: 'material', desc: 'Schmilzt Erz mit Kohle zu Eisen.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 4, stone: 6 }, buildTime: 18,
+    job: 'smelter', jobName: 'Schmelzer', produces: 'iron', inputs: { ore: 1, coal: 1 }, workTime: 9, restTime: 1.5,
+  },
+  toolsmith: {
+    name: 'Werkzeugschmied', cat: 'material', desc: 'Schmiedet aus Eisen und Holz Werkzeug. Jeder neue Arbeiter braucht eins.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 5, stone: 4 }, buildTime: 16,
+    job: 'smith', jobName: 'Schmied', produces: 'tools', inputs: { iron: 1, wood: 1 }, workTime: 10, restTime: 1.5,
+  },
   fisher: {
     name: 'Fischerhütte', cat: 'food', desc: 'Ein Fischer angelt an Ufern in der Nähe. Am besten an einem See bauen.',
     size: 1, sight: 4, buildable: true, cost: { wood: 4, stone: 1 }, buildTime: 13,
     job: 'fisher', jobName: 'Fischer', produces: 'fish', from: ['water', 'Ufer'], workRadius: 4, workTime: 6, restTime: 3,
+  },
+  hunter: {
+    name: 'Jagdhaus', cat: 'food', desc: 'Ein Jäger jagt Wild in der Umgebung und liefert Fleisch.',
+    size: 1, sight: 5, buildable: true, cost: { wood: 4, stone: 1 }, buildTime: 12,
+    job: 'hunter', jobName: 'Jäger', produces: 'meat', from: ['deer', 'Wild'], workRadius: 7, workTime: 2.4, restTime: 4,
+  },
+  well: {
+    name: 'Brunnen', cat: 'food', desc: 'Liefert Wasser für Bäckerei, Brauerei und Eselfarm. Kann überall stehen.',
+    size: 1, sight: 3, buildable: true, cost: { wood: 2, stone: 3 }, buildTime: 10,
+    job: 'waterman', jobName: 'Brunnenwart', produces: 'water', inputs: {}, workTime: 5, restTime: 1,
   },
   farm: {
     name: 'Getreidefarm', cat: 'food', desc: 'Ein Bauer legt rundherum Weizenfelder an und erntet sie. Lass Platz um die Farm frei.',
@@ -87,41 +137,57 @@ G.BUILDINGS = {
     job: 'farmer', jobName: 'Bauer', produces: 'wheat', from: ['field', 'Feld'], workRadius: 2, maxFields: 6, workTime: 3.5, restTime: 2,
   },
   mill: {
-    name: 'Windmühle', cat: 'food', desc: 'Der Müller mahlt Weizen zu Mehl. Träger bringen ihm den Weizen. Groß: braucht 2×2 Felder.',
+    name: 'Windmühle', cat: 'food', desc: 'Der Müller mahlt Weizen zu Mehl. Groß: braucht 2×2 Felder.',
     size: 2, sight: 5, buildable: true, cost: { wood: 8, stone: 4 }, buildTime: 24,
-    job: 'miller', jobName: 'Müller', produces: 'flour', input: 'wheat', workTime: 6, restTime: 1.5,
+    job: 'miller', jobName: 'Müller', produces: 'flour', inputs: { wheat: 1 }, workTime: 6, restTime: 1.5,
   },
   bakery: {
-    name: 'Bäckerei', cat: 'food', desc: 'Der Bäcker backt aus Mehl Brot. Brot macht am längsten satt.',
+    name: 'Bäckerei', cat: 'food', desc: 'Der Bäcker backt aus Mehl und Wasser Brot. Brot macht am längsten satt.',
     size: 1, sight: 4, buildable: true, cost: { wood: 5, stone: 3 }, buildTime: 16,
-    job: 'baker', jobName: 'Bäcker', produces: 'bread', input: 'flour', workTime: 7, restTime: 1.5,
-  },
-  hunter: {
-    name: 'Jagdhaus', cat: 'food', desc: 'Ein Jäger jagt Wild in der Umgebung und liefert Fleisch.',
-    size: 1, sight: 5, buildable: true, cost: { wood: 4, stone: 1 }, buildTime: 12,
-    job: 'hunter', jobName: 'Jäger', produces: 'meat', from: ['deer', 'Wild'], workRadius: 7, workTime: 2.4, restTime: 4,
+    job: 'baker', jobName: 'Bäcker', produces: 'bread', inputs: { flour: 1, water: 1 }, workTime: 7, restTime: 1.5,
   },
   cowfarm: {
     name: 'Kuhfarm', cat: 'food', desc: 'Ein Hirte hält drei Kühe und melkt sie. Liefert Milch.',
     size: 1, sight: 4, buildable: true, cost: { wood: 5, stone: 2 }, buildTime: 15,
-    job: 'herder', jobName: 'Hirte', produces: 'milk', from: ['cow', 'Kuh'], cows: 3, workRadius: 2, workTime: 4, restTime: 4,
+    job: 'herder', jobName: 'Hirte', produces: 'milk', from: ['cow', 'Kuh'], animal: 'cow', animals: 3, workRadius: 2, workTime: 4, restTime: 4,
   },
   dairy: {
-    name: 'Käserei', cat: 'food', desc: 'Ein Käser macht aus Milch Käse. Träger bringen ihm die Milch.',
+    name: 'Käserei', cat: 'food', desc: 'Ein Käser macht aus Milch Käse.',
     size: 1, sight: 4, buildable: true, cost: { wood: 4, stone: 3 }, buildTime: 15,
-    job: 'cheesemaker', jobName: 'Käser', produces: 'cheese', input: 'milk', workTime: 8, restTime: 1.5,
+    job: 'cheesemaker', jobName: 'Käser', produces: 'cheese', inputs: { milk: 1 }, workTime: 8, restTime: 1.5,
+  },
+  brewery: {
+    name: 'Brauerei', cat: 'food', desc: 'Braut aus Weizen und Wasser Bier. Bürger wollen Bier.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 5, stone: 3 }, buildTime: 16,
+    job: 'brewer', jobName: 'Brauer', produces: 'beer', inputs: { wheat: 1, water: 1 }, workTime: 9, restTime: 1.5,
+  },
+  house: {
+    name: 'Wohnhaus', cat: 'living', desc: 'Bauernhaus mit 4 Wohnplätzen. Mit Brot, Käse oder Fleisch und Bier im Lager wird es zum Bürgerhaus (6 Plätze).',
+    size: 1, sight: 3, buildable: true, cost: { wood: 3, stone: 1 }, buildTime: 10, house: true,
+    tiers: [{ name: 'Bauernhaus', slots: 4 }, { name: 'Bürgerhaus', slots: 6, upCost: { wood: 2, stone: 1 } }],
+  },
+  sheepfarm: {
+    name: 'Schäferei', cat: 'living', desc: 'Ein Schäfer hält drei Schafe und schert sie. Liefert Wolle.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 5, stone: 2 }, buildTime: 14, unlock: 'citizens',
+    job: 'shepherd', jobName: 'Schäfer', produces: 'wool', from: ['sheep', 'Schaf'], animal: 'sheep', animals: 3, workRadius: 2, workTime: 4, restTime: 4,
+  },
+  weaver: {
+    name: 'Weberei', cat: 'living', desc: 'Webt aus Wolle Stoff. Bürgerhäuser mit Stoff bekommen 2 Wohnplätze mehr.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 5, stone: 3 }, buildTime: 15, unlock: 'citizens',
+    job: 'weaverJob', jobName: 'Weber', produces: 'cloth', inputs: { wool: 1 }, workTime: 8, restTime: 1.5,
   },
   warehouse: {
     name: 'Lagerhaus', cat: 'logistics', desc: 'Weiteres Lager. Träger bringen Waren zum nächsten Lager, so werden die Wege kürzer.',
     size: 1, sight: 5, buildable: true, cost: { wood: 6, stone: 4 }, buildTime: 18, storage: true,
-    levels: [{ cap: 30, house: 10 }, { cap: 60, house: 15, cost: { wood: 8, stone: 6 } }, { cap: 90, house: 20, cost: { wood: 14, stone: 10 } }],
+    levels: [{ cap: 30, house: 5 }, { cap: 60, house: 5, cost: { wood: 8, stone: 6 } }, { cap: 90, house: 5, cost: { wood: 14, stone: 10 } }],
   },
   donkeyfarm: {
-    name: 'Eselfarm', cat: 'logistics', desc: 'Züchtet aus 2 Weizen einen Esel. Esel tragen 2 Waren und sind schneller als Träger.',
+    name: 'Eselfarm', cat: 'logistics', desc: 'Züchtet aus 2 Weizen und Wasser einen Esel. Esel tragen 2 Waren und sind schneller als Träger.',
     size: 1, sight: 4, buildable: true, cost: { wood: 5, stone: 2 }, buildTime: 15,
-    job: 'breeder', jobName: 'Eselzüchter', produces: 'donkey', input: 'wheat', inputPer: 2, workTime: 20, restTime: 2,
+    job: 'breeder', jobName: 'Eselzüchter', produces: 'donkey', inputs: { wheat: 2, water: 1 }, workTime: 20, restTime: 2,
   },
 };
+G.UNLOCKS = { citizens: '1 Bürgerhaus' };
 
 // Startbevölkerung im Hauptquartier (freie Bewohner arbeiten als Träger)
 G.START_POP = { residents: 10, builders: 2 };
@@ -133,7 +199,7 @@ G.QUESTS = [
     done: s => s.buildings.some(b => b.type === 'lumberjack') },
   { text: 'Warte, bis die Handwerker die Hütte errichtet haben.',
     done: s => hasDone(s, 'lumberjack') },
-  { text: 'Ein Bewohner zieht ein und wird Holzfäller.',
+  { text: 'Ein Bewohner zieht ein und wird Holzfäller. Dafür braucht er ein Werkzeug.',
     done: s => s.buildings.some(b => b.type === 'lumberjack' && b.workerHome) },
   { text: 'Produziere 10 Holz.', goal: 10,
     progress: s => s.stats.wood, done: s => s.stats.wood >= 10 },
@@ -155,9 +221,13 @@ G.QUESTS = [
     progress: s => s.stats.wheat, done: s => s.stats.wheat >= 5 },
   { text: 'Baue eine Windmühle, die Weizen zu Mehl mahlt.',
     done: s => hasDone(s, 'mill') },
+  { text: 'Baue einen Brunnen. Bäcker und Brauer brauchen Wasser.',
+    done: s => hasDone(s, 'well') },
   { text: 'Baue eine Bäckerei und backe 5 Brot.', goal: 5,
     progress: s => s.stats.bread, done: s => s.stats.bread >= 5 },
-  { text: 'Satte Arbeiter schaffen mehr. Mit genug Nahrung im Lager kommt ein neuer Bewohner.',
+  { text: 'Baue ein Wohnhaus, damit mehr Bewohner Platz haben.',
+    done: s => hasDone(s, 'house') },
+  { text: 'Satte Arbeiter schaffen mehr. Mit genug Nahrung und freien Wohnplätzen kommt ein neuer Bewohner.',
     done: s => s.stats.born >= 1 },
   { text: 'Baue ein Lagerhaus, damit die Träger kürzere Wege haben.',
     done: s => hasDone(s, 'warehouse') },
@@ -165,6 +235,16 @@ G.QUESTS = [
     progress: s => s.stats.meat, done: s => s.stats.meat >= 3 },
   { text: 'Baue eine Kuhfarm und eine Käserei. Mache 3 Käse.', goal: 3,
     progress: s => s.stats.cheese, done: s => s.stats.cheese >= 3 },
+  { text: 'Baue im Gebirge eine Kohlemine und eine Erzmine.',
+    done: s => hasDone(s, 'coalmine') && hasDone(s, 'oremine') },
+  { text: 'Baue Schmelze und Werkzeugschmied. Stelle 3 Werkzeuge her.', goal: 3,
+    progress: s => s.stats.tools, done: s => s.stats.tools >= 3 },
+  { text: 'Baue eine Brauerei und braue 3 Bier.', goal: 3,
+    progress: s => s.stats.beer, done: s => s.stats.beer >= 3 },
+  { text: 'Ein Wohnhaus steigt zum Bürgerhaus auf (Brot, Käse oder Fleisch und Bier im Lager).',
+    done: s => s.buildings.some(b => b.type === 'house' && b.tier === 2) },
+  { text: 'Bürger schalten die Weberei frei. Webe 3 Stoff.', goal: 3,
+    progress: s => s.stats.cloth, done: s => s.stats.cloth >= 3 },
   { text: 'Baue eine Eselfarm und züchte deinen ersten Esel.',
     done: s => s.stats.donkey >= 1 },
 ];

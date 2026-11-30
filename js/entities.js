@@ -15,7 +15,7 @@
     const def = G.BUILDINGS[type];
     for (let j = 0; j < def.size; j++) for (let i = 0; i < def.size; i++) {
       const tx = x + i, ty = y + j;
-      if (!W.inside(tx, ty) || W.tiles[W.idx(tx, ty)] !== 2 || !W.isExplored(tx, ty)) return false;
+      if (!W.inside(tx, ty) || W.tiles[W.idx(tx, ty)] !== (def.terrain === 'mountain' ? 3 : 2) || !W.isExplored(tx, ty)) return false;
       if (W.buildingAt[W.idx(tx, ty)] >= 0 || W.isRoad(tx, ty)) return false;
       const n = W.nature.get(W.idx(tx, ty)); if (n && n.kind !== 'bush') return false;
     }
@@ -24,13 +24,14 @@
   };
   const avail = k => st.res[k] - st.resRes[k];
   G.available = avail;
+  G.isUnlocked = type => { const u = G.BUILDINGS[type].unlock; return !u || (u === 'citizens' && st.buildings.some(b => b.type === 'house' && b.tier === 2)); };
   G.canAfford = type => Object.entries(G.BUILDINGS[type].cost || {}).every(([k, v]) => avail(k) >= v);
 
   function addBuilding(type, x, y, state) {
     const def = G.BUILDINGS[type];
     const b = { id: st.nextId++, type, x, y, size: def.size, state, progress: state === 'done' ? 1 : 0,
       builder: null, worker: null, workerHome: false, produced: 0, status: '',
-      out: 0, outRes: 0, inn: 0, innInc: 0, idle: 0, donk: 0, angle: 0, working: false, level: 1, alert: null };
+      out: 0, outRes: 0, inn: {}, innInc: {}, paused: false, tier: 1, unmet: 0, cloth: false, needT: 0, idle: 0, donk: 0, angle: 0, working: false, level: 1, alert: null };
     for (let j = 0; j < def.size; j++) for (let i = 0; i < def.size; i++) {
       W.buildingAt[W.idx(x + i, y + j)] = b.id; W.nature.delete(W.idx(x + i, y + j));
     }
@@ -40,7 +41,7 @@
     return b;
   }
   G.placeBuilding = function (type, x, y) {
-    if (!G.canPlace(type, x, y) || !G.canAfford(type)) return null;
+    if (!G.canPlace(type, x, y) || !G.canAfford(type) || !G.isUnlocked(type)) return null;
     for (const [k, v] of Object.entries(G.BUILDINGS[type].cost)) st.res[k] -= v;
     const b = addBuilding(type, x, y, 'site');
     G.sfx('place'); dust(b, 10);
@@ -128,7 +129,8 @@
   const lvl = b => G.BUILDINGS[b.type].levels[b.level - 1];
   G.storageLevel = lvl;
   G.capacity = () => storages().reduce((a, b) => a + lvl(b).cap, 0);
-  G.popCap = () => storages().reduce((a, b) => a + lvl(b).house, 0);
+  G.houseSlots = b => { const t = G.BUILDINGS.house.tiers[b.tier - 1]; return t.slots + (b.tier === 2 && b.cloth ? 2 : 0); };
+  G.popCap = () => storages().reduce((a, b) => a + lvl(b).house, 0) + st.buildings.reduce((a, b) => a + (b.type === 'house' && b.state === 'done' ? G.houseSlots(b) : 0), 0);
   const storeRoom = k => G.capacity() - st.res[k] - st.resInc[k];
   G.storeRoom = storeRoom;
   // Lager ausbauen: Kosten zahlen, dann baut ein Handwerker die nächste Stufe
@@ -199,21 +201,23 @@
     b.progress = Math.min(1, b.progress + dt / G.BUILDINGS[b.type].buildTime);
     if (b.progress >= 1) {
       const def = G.BUILDINGS[b.type];
-      b.state = 'done'; b.status = def.storage ? 'Lager bereit' : 'Fertig – wartet auf Bewohner'; u.site = null;
+      b.state = 'done'; b.status = def.storage ? 'Lager bereit' : def.job ? 'Fertig – wartet auf Bewohner' : ''; u.site = null;
       W.reveal(b.x + b.size / 2, b.y + b.size / 2, def.sight);
       G.sfx('done'); dust(b, 16); floatText(b, 'Fertig!', '#ffe38a');
-      if (def.cows) for (let i = 0; i < def.cows; i++) spawnCow(b);
+      if (def.animal) for (let i = 0; i < def.animals; i++) spawnHerd(b);
       goStore(u, b);
     }
   }
 
   // ---------- Bewohner ziehen ein ----------
+  // Bewohner zieht ein und nimmt 1 Werkzeug mit. Rückgabe: Grund, falls es nicht geht
   function assignResident(b) {
-    const s = nearestStorage(b, o => o.idle > 0); if (!s) return false;
+    const s = nearestStorage(b, o => o.idle > 0); if (!s) return 'worker';
+    if (avail('tools') < 1) return 'tool';
     const u = spawn('resident', s);
-    if (!enter(u, b, () => moveIn(u, b))) { removeUnit(u); return false; }
-    s.idle--; b.worker = u; b.status = 'Bewohner zieht ein';
-    return true;
+    if (!enter(u, b, () => moveIn(u, b))) { removeUnit(u); return 'worker'; }
+    s.idle--; st.res.tools--; b.worker = u; b.status = 'Bewohner zieht ein';
+    return null;
   }
   function moveIn(u, b) {
     const def = G.BUILDINGS[b.type];
@@ -224,7 +228,13 @@
 
   // ---------- Träger & Esel ----------
   // Quelle für Ware k: Betrieb mit abholbereiter Ware oder ein Lager mit Vorrat
+  const FOOD_KEYS = Object.keys(G.RESOURCES).filter(k => G.RESOURCES[k].food);
   function findSource(k, near) {
+    if (k === 'food') { // beliebige Nahrung: nächste Quelle
+      let best = null;
+      for (const f of FOOD_KEYS) { const s = findSource(f, near); if (s && (!best || dist(s.b, near) < dist(best.b, near))) best = s; }
+      return best;
+    }
     let best = null, bd = Infinity;
     for (const b of st.buildings) {
       if (G.BUILDINGS[b.type].produces !== k || b.out - b.outRes <= 0) continue;
@@ -234,10 +244,11 @@
       const s = nearestStorage(near);
       if (s && dist(s, near) < bd) best = { b: s, store: true, n: avail(k) };
     }
+    if (best) best.k = k;
     return best;
   }
   // Beginnt einen Transport von src nach dst. false = kein Träger frei
-  function startTransport(src, dst, k, room) {
+  function startTransport(src, dst, k, room, slot = k) {
     const ds = nearestStorage(src.b, o => o.donk > 0), rs = nearestStorage(src.b, o => o.idle > 0);
     const useDonkey = ds && (!rs || dist(ds, src.b) <= dist(rs, src.b) + 4);
     const home = useDonkey ? ds : rs; if (!home) return false;
@@ -248,8 +259,8 @@
     if (useDonkey) home.donk--; else home.idle--;
     if (src.store) st.resRes[k] += n; else src.b.outRes += n;
     const toStore = !!(dst.b && G.BUILDINGS[dst.b.type].storage);
-    if (toStore) st.resInc[k] += n; else if (dst.b) dst.b.innInc += n;
-    u.task = { src, dst, k, n, toStore };
+    if (toStore) st.resInc[k] += n; else if (dst.b) dst.b.innInc[slot] = (dst.b.innInc[slot] || 0) + n;
+    u.task = { src, dst, k, n, toStore, slot };
     return true;
   }
   function pickUp(u) {
@@ -259,7 +270,7 @@
     else if (alive(src.b)) { src.b.outRes = Math.max(0, src.b.outRes - n); got = Math.min(n, src.b.out); src.b.out -= got; }
     if (!got) {
       if (u.task.toStore) st.resInc[k] = Math.max(0, st.resInc[k] - n);
-      else if (dst.b && alive(dst.b)) dst.b.innInc = Math.max(0, dst.b.innInc - n);
+      else if (dst.b && alive(dst.b)) decInc(dst.b, u.task.slot, n);
       return goStore(u, src.b);
     }
     u.carry = k; u.load = got;
@@ -276,29 +287,43 @@
     if (G.BUILDINGS[b.type].storage) {
       st.res[k] += got;
       if (u.task.toStore) st.resInc[k] = Math.max(0, st.resInc[k] - n);
-      else if (u.task.dst.b && alive(u.task.dst.b)) u.task.dst.b.innInc = Math.max(0, u.task.dst.b.innInc - n);
+      else if (u.task.dst.b && alive(u.task.dst.b)) decInc(u.task.dst.b, u.task.slot, n);
     }
-    else { b.inn += got; b.innInc = Math.max(0, b.innInc - n); }
+    else { const sl = u.task.slot; b.inn[sl] = (b.inn[sl] || 0) + got; decInc(b, sl, n); }
     G.sfx('click');
     goStore(u, b);
   }
+  function decInc(b, slot, n) { b.innInc[slot] = Math.max(0, (b.innInc[slot] || 0) - n); }
+  const fill = (c, k) => ((c.inn[k] || 0) + (c.innInc[k] || 0)) / G.BUILDINGS[c.type].inputs[k];
   // Verteilt Aufträge: zuerst Zutaten zu Verarbeitern, dann fertige Waren ins Lager
   function dispatch() {
-    const consumers = st.buildings.filter(c => c.state === 'done' && G.BUILDINGS[c.type].input)
-      .sort((a, c) => (a.inn + a.innInc) / (G.BUILDINGS[a.type].inputPer || 1) - (c.inn + c.innInc) / (G.BUILDINGS[c.type].inputPer || 1));
-    for (const c of consumers) {
+    const needs = [];
+    for (const c of st.buildings) {
       const def = G.BUILDINGS[c.type];
-      const room = CFG.IN_BUFFER - c.inn - c.innInc; if (room <= 0) continue;
-      const src = findSource(def.input, c); if (!src) continue;
-      if (!startTransport(src, { b: c }, def.input, room)) return;
+      if (c.state !== 'done' || !def.inputs || c.paused) continue;
+      for (const k of Object.keys(def.inputs)) {
+        const room = CFG.IN_BUFFER * def.inputs[k] - (c.inn[k] || 0) - (c.innInc[k] || 0);
+        // Dringlichkeit: je leerer der Vorrat, desto wichtiger
+        if (room > 0) needs.push({ need: true, c, k, room, prio: 1 - fill(c, k) / CFG.IN_BUFFER });
+      }
     }
+    // Abholen fertiger Waren: je voller der Betrieb, desto wichtiger
     for (const p of st.buildings) {
       const k = G.BUILDINGS[p.type].produces, n = p.out - p.outRes;
       if (!k || k === 'donkey' || n <= 0) continue;
       const room = storeRoom(k);
       p.storeFull = room <= 0; if (p.storeFull) continue;
-      const s = nearestStorage(p); if (!s) continue;
-      if (!startTransport({ b: p, store: false, n }, { b: s }, k, room)) return;
+      needs.push({ need: false, p, k, n, room, prio: p.out / CFG.OUT_MAX + 0.05 });
+    }
+    needs.sort((a, b) => b.prio - a.prio);
+    for (const t of needs) {
+      if (t.need) {
+        const src = findSource(t.k, t.c); if (!src) continue;
+        if (!startTransport(src, { b: t.c }, src.k, t.room, t.k)) return;
+      } else {
+        const s = nearestStorage(t.p); if (!s) continue;
+        if (!startTransport({ b: t.p, store: false, n: t.n }, { b: s }, t.k, t.room)) return;
+      }
     }
   }
 
@@ -444,16 +469,31 @@
     herder: {
       action: 'milk', step: 0.5, sfx: null,
       text: { rest: 'Hirte ruht sich aus', go: 'Geht zu den Kühen', work: 'Melkt eine Kuh', back: 'Bringt Milch nach Hause', none: 'Keine Kuh bereit' },
-      find: b => nearestAnimal(b, a => a.kind === 'cow' && a.owner === b.id && a.milkT <= 0),
+      find: b => nearestAnimal(b, a => a.owner === b.id && a.milkT <= 0),
       stand: (u, a) => spotNextTo(u, Math.floor(a.x), Math.floor(a.y)),
       face: a => [a.x - 0.5, a.y - 0.5],
       hit: (u, a) => chips({ x: a.x - 0.5, y: a.y - 0.5 }, ['#ffffff', '#e8e8e8']),
       finish: (u, a) => { a.milkT = 20; return 'milk'; },
     },
+    shepherd: {
+      action: 'milk', step: 0.5, sfx: null,
+      text: { rest: 'Schäfer ruht sich aus', go: 'Geht zu den Schafen', work: 'Schert ein Schaf', back: 'Bringt Wolle nach Hause', none: 'Kein Schaf bereit' },
+      find: b => nearestAnimal(b, a => a.owner === b.id && a.milkT <= 0),
+      stand: (u, a) => spotNextTo(u, Math.floor(a.x), Math.floor(a.y)),
+      face: a => [a.x - 0.5, a.y - 0.5],
+      hit: (u, a) => chips({ x: a.x - 0.5, y: a.y - 0.5 }, ['#ffffff', '#f0ece4']),
+      finish: (u, a) => { a.milkT = 30; return 'wool'; },
+    },
     miller: { processor: true, text: { rest: 'Müller wartet', work: 'Mahlt Mehl', none: 'Wartet auf Weizen' } },
     baker: { processor: true, text: { rest: 'Bäcker wartet', work: 'Backt Brot', none: 'Wartet auf Mehl' } },
     cheesemaker: { processor: true, text: { rest: 'Käser wartet', work: 'Macht Käse', none: 'Wartet auf Milch' } },
-    breeder: { processor: true, text: { rest: 'Eselzüchter wartet', work: 'Zieht einen Esel groß', none: 'Wartet auf 2 Weizen' } },
+    breeder: { processor: true, text: { rest: 'Eselzüchter wartet', work: 'Zieht einen Esel groß', none: 'Wartet auf Weizen und Wasser' } },
+    miner: { processor: true, text: { rest: 'Bergmann ruht sich aus', work: 'Fördert im Stollen', none: 'Wartet auf Nahrung', vein: 'Keine Ader in Reichweite' } },
+    smelter: { processor: true, text: { rest: 'Schmelzer wartet', work: 'Schmilzt Eisen', none: 'Wartet auf Erz und Kohle' } },
+    smith: { processor: true, text: { rest: 'Schmied wartet', work: 'Schmiedet Werkzeug', none: 'Wartet auf Eisen und Holz' } },
+    waterman: { processor: true, text: { rest: 'Brunnenwart ruht sich aus', work: 'Schöpft Wasser', none: '' } },
+    brewer: { processor: true, text: { rest: 'Brauer wartet', work: 'Braut Bier', none: 'Wartet auf Weizen und Wasser' } },
+    weaverJob: { processor: true, text: { rest: 'Weber wartet', work: 'Webt Stoff', none: 'Wartet auf Wolle' } },
   });
   // Wie viele nutzbare Quellen liegen im Bereich? (für Bauvorschau und Infofenster)
   G.countSources = function (type, x, y) {
@@ -466,7 +506,8 @@
     else if (k === 'deer') n = st.animals.filter(a => a.kind === 'deer' && !a.dead && inRange(b, Math.floor(a.x), Math.floor(a.y))).length;
     else if (k === 'water') { for (const [tx, ty] of rangeTiles(b)) if (W.walkable(tx, ty) && [[1, 0], [0, 1], [-1, 0], [0, -1]].some(([dx, dy]) => W.isWater(tx + dx, ty + dy))) n++; }
     else if (k === 'sapling' || k === 'field') { for (const [tx, ty] of rangeTiles(b)) if (k === 'sapling' ? plantable(tx, ty) : fieldFree(tx, ty)) n++; }
-    else if (k === 'cow') n = def.cows;
+    else if (k === 'cow' || k === 'sheep') n = def.animals;
+    else if (k === 'oreVein' || k === 'coalVein') { for (const t of W.nature.values()) if (t.kind === 'vein' && t.res === def.vein && inRange(b, t.x, t.y)) n += t.amount; }
     return n;
   };
   function fieldFree(x, y) {
@@ -487,6 +528,7 @@
     if (u.job === 'rest') {
       u.timer -= dt; if (u.timer > 0) return;
       eat(u);
+      if (b.paused) { b.status = 'Pausiert'; b.alert = 'paused'; u.timer = 1; return; }
       if (def.produces && b.out >= CFG.OUT_MAX) { b.status = 'Voll – wartet auf Träger'; b.alert = 'full'; u.timer = 2; return; }
       const t = job.find(b, u);
       if (!t) { b.status = job.text.none; b.alert = 'none'; u.timer = 3; return; }
@@ -518,27 +560,35 @@
       }
     }
   }
-  function produce(b, def) {
-    b.out++; st.stats[def.produces]++; b.produced++;
-    floatText(b, `+1 ${G.RESOURCES[def.produces].name}`, '#ffd48a'); G.sfx('coin');
+  function produce(b, def, n = 1) {
+    b.out += n; st.stats[def.produces] += n; b.produced += n;
+    floatText(b, `+${n} ${G.RESOURCES[def.produces].name}`, '#ffd48a'); G.sfx('coin');
   }
+  const veinIn = b => { const d = G.BUILDINGS[b.type]; for (const n of W.nature.values()) if (n.kind === 'vein' && n.res === d.vein && n.amount > 0 && inRange(b, n.x, n.y)) return n; return null; };
 
   // Verarbeiter: Träger bringen Zutaten, der Arbeiter verarbeitet sie im Haus
   function updateProcessor(u, dt) {
-    const b = u.home, def = G.BUILDINGS[b.type], job = JOBS[u.kind], need = def.inputPer || 1;
+    const b = u.home, def = G.BUILDINGS[b.type], job = JOBS[u.kind], ins = def.inputs || {};
     if (u.job === 'rest') {
       u.timer -= dt; if (u.timer > 0) return;
       eat(u);
+      if (b.paused) { b.status = 'Pausiert'; b.alert = 'paused'; u.timer = 1; return; }
       if (def.produces === 'donkey' && G.totalDonkeys() >= CFG.MAX_DONKEYS) { b.status = `Genug Esel (${CFG.MAX_DONKEYS})`; b.alert = 'full'; u.timer = 3; return; }
       if (b.out >= CFG.OUT_MAX) { b.status = 'Voll – wartet auf Träger'; b.alert = 'full'; u.timer = 2; return; }
-      if (b.inn < need) { b.status = job.text.none; b.alert = 'input'; u.timer = 1; return; }
+      if (def.vein && !veinIn(b)) { b.status = job.text.vein; b.alert = 'none'; u.timer = 3; return; }
+      const missing = Object.keys(ins).find(k => (b.inn[k] || 0) < ins[k]);
+      if (missing) { b.status = job.text.none; b.alert = 'input'; b.missing = missing; u.timer = 1; return; }
       b.alert = null;
-      b.inn -= need; u.job = 'work'; u.timer = def.workTime * hungerF(u); b.working = true;
+      for (const k in ins) b.inn[k] -= ins[k];
+      u.job = 'work'; u.timer = def.workTime * hungerF(u); b.working = true;
       b.status = job.text.work + (hungry(u) ? ' (hungrig)' : '');
     } else if (u.job === 'work') {
       u.timer -= dt; if (u.timer > 0) return;
       b.working = false; u.job = 'rest'; u.timer = def.restTime; b.status = job.text.rest;
-      if (def.produces === 'donkey') spawnDonkey(b); else produce(b, def);
+      if (def.produces === 'donkey') return spawnDonkey(b);
+      let n = def.outPer || 1;
+      if (def.vein) { const v = veinIn(b); n = v ? Math.min(n, v.amount) : 0; if (v) { v.amount -= n; if (v.amount <= 0) W.nature.delete(W.idx(v.x, v.y)); } }
+      if (n) produce(b, def, n);
     }
   }
   function spawnDonkey(b) {
@@ -557,9 +607,9 @@
       return;
     }
   }
-  function spawnCow(b) {
-    const [cx, cy] = center(b), spot = standNear(b) || frontTile(b);
-    st.animals.push({ id: st.nextId++, kind: 'cow', owner: b.id, x: spot[0] + 0.5, y: spot[1] + 0.5, path: [], face: 1, anim: 0,
+  function spawnHerd(b) {
+    const def = G.BUILDINGS[b.type], [cx, cy] = center(b), spot = standNear(b) || frontTile(b);
+    st.animals.push({ id: st.nextId++, kind: def.animal, owner: b.id, x: spot[0] + 0.5, y: spot[1] + 0.5, path: [], face: 1, anim: 0,
       timer: Math.random() * 3, home: [cx, cy], range: G.BUILDINGS[b.type].workRadius, speed: 0.45, milkT: Math.random() * 6 });
   }
   function updateAnimals(dt) {
@@ -587,6 +637,36 @@
     st.animals = st.animals.filter(a => !(a.dead && a.t > 2.5));
     st.deerT += dt;
     if (st.deerT > CFG.DEER_RESPAWN) { st.deerT = 0; if (st.animals.filter(a => a.kind === 'deer').length < CFG.DEER_MAX) spawnDeer(false); }
+  }
+
+  // ---------- Wohnhäuser: Aufstieg zum Bürgerhaus & Bedürfnisse ----------
+  const has = k => avail(k) > 0;
+  const take = k => { st.res[k]--; };
+  G.houseNeeds = () => ({ bread: has('bread'), food2: has('cheese') || has('meat'), beer: has('beer'), cloth: has('cloth') });
+  function updateHouses(dt) {
+    const def = G.BUILDINGS.house;
+    for (const b of st.buildings) {
+      if (b.type !== 'house' || b.state !== 'done') continue;
+      b.needT += dt;
+      const nd = G.houseNeeds();
+      if (b.tier === 1) {
+        if (b.needT < CFG.HOUSE_CHECK) continue;
+        b.needT = 0;
+        const cost = def.tiers[1].upCost;
+        if (nd.bread && nd.food2 && nd.beer && Object.entries(cost).every(([k, v]) => avail(k) >= v)) {
+          for (const [k, v] of Object.entries(cost)) st.res[k] -= v;
+          take('bread'); take(has('cheese') ? 'cheese' : 'meat'); take('beer');
+          b.tier = 2; b.unmet = 0; b.cloth = false;
+          G.sfx('done'); dust(b, 14); floatText(b, 'Bürgerhaus!', '#e8c0ff');
+        }
+      } else if (b.needT >= CFG.HOUSE_NEED) {
+        b.needT = 0;
+        if (nd.bread && nd.food2 && nd.beer) { take('bread'); take(has('cheese') ? 'cheese' : 'meat'); take('beer'); b.unmet = 0; }
+        else b.unmet++;
+        b.cloth = nd.cloth; if (b.cloth) take('cloth');
+        if (b.unmet >= 2) { b.tier = 1; b.unmet = 0; b.cloth = false; floatText(b, 'Bürger ziehen aus', '#ff9a7a'); }
+      }
+    }
   }
 
   // ---------- Essen & Bevölkerung ----------
@@ -634,6 +714,7 @@
     st.animals = st.animals.filter(a => a.owner !== b.id);
     if (b.builder && st.units.includes(b.builder)) sendHome(b.builder);
     if (b.worker && st.units.includes(b.worker)) {
+      st.res.tools++; // Werkzeug kommt zurück ins Lager
       const u = b.worker; if (u.hidden) { const [dx, dy] = doorPoint(b); u.x = dx; u.y = dy; u.hidden = false; }
       sendHome(u);
     }
@@ -693,6 +774,72 @@
     st.floaters.push({ x: wx, y: wy - (at ? 12 : b.size > 1 ? 50 : 28), text, col, icon, life: 1.8 });
   }
 
+  // ---------- Speichern & Laden ----------
+  // Figuren unterwegs werden beim Speichern "nach Hause geschickt": Arbeiter sitzen danach
+  // in ihrem Haus, Träger/Esel/Handwerker im Lager. Getragene Waren landen im Lager.
+  const B_KEYS = ['id', 'type', 'x', 'y', 'size', 'state', 'progress', 'produced', 'out', 'inn', 'idle', 'donk', 'angle', 'level',
+    'upgrading', 'upProgress', 'paused', 'tier', 'unmet', 'cloth', 'needT', 'workerHome'];
+  G.serialize = function () {
+    const res = { ...st.res }, hqExtra = { idle: 0, donk: 0 };
+    let builders = st.builders;
+    for (const u of st.units) {
+      if (u.home) continue; // Arbeiter werden über ihr Haus gespeichert
+      if (u.carry && u.load && G.RESOURCES[u.carry]) res[u.carry] += u.load;
+      if (u.kind === 'donkey') hqExtra.donk++; else if (u.kind === 'builder') builders++; else hqExtra.idle++;
+    }
+    const buildings = st.buildings.map(b => {
+      const o = {}; for (const k of B_KEYS) o[k] = b[k];
+      if (b.worker && !b.workerHome) res.tools++; // war noch auf dem Weg (der Bewohner zählt oben als frei)
+      if (b.workerHome && b.worker) o.food = b.worker.food;
+      if (b.type === 'hq') { o.idle = b.idle; o.donk = b.donk; }
+      return o;
+    });
+    const hq = buildings.find(b => b.type === 'hq'); hq.idle += hqExtra.idle; hq.donk += hqExtra.donk;
+    return {
+      v: 1, time: st.time, nextId: st.nextId, res, builders, stats: st.stats, birthT: st.birthT, quest: G.ui ? G.ui.quest : 0,
+      buildings,
+      animals: st.animals.filter(a => !a.dead).map(a => ({ id: a.id, kind: a.kind, owner: a.owner, x: a.x, y: a.y, home: a.home, range: a.range, speed: a.speed, milkT: a.milkT || 0 })),
+      nature: [...W.nature.values()].map(n => { const o = { ...n }; delete o.reserved; delete o.shake; return o; }),
+      explored: Array.from(W.explored).join(''),
+      road: [...W.road.keys()].filter(i => W.road[i]),
+      cam: G.cam ? { x: G.cam.x, y: G.cam.y, z: G.cam.z } : null,
+    };
+  };
+  G.deserialize = function (d) {
+    st.time = d.time; st.nextId = d.nextId; st.builders = d.builders; st.birthT = d.birthT || 0;
+    for (const k in G.RESOURCES) { st.res[k] = d.res[k] ?? G.RESOURCES[k].start; st.resRes[k] = 0; st.resInc[k] = 0; st.stats[k] = d.stats[k] || 0; }
+    Object.assign(st.stats, d.stats);
+    W.nature.clear(); for (const n of d.nature) W.nature.set(W.idx(n.x, n.y), n);
+    for (let i = 0; i < W.explored.length; i++) W.explored[i] = d.explored[i] === '1' ? 1 : 0;
+    W.road.fill(0); for (const i of d.road) W.road[i] = 1;
+    W.buildingAt.fill(-1); st.buildings.length = 0; st.units.length = 0;
+    for (const o of d.buildings) {
+      const b = { builder: null, worker: null, status: '', outRes: 0, innInc: {}, alert: null, working: false, ...o };
+      b.inn = b.inn || {};
+      for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) W.buildingAt[W.idx(b.x + i, b.y + j)] = b.id;
+      st.buildings.push(b);
+      if (b.workerHome) { // Arbeiter sitzt wieder im Haus
+        const def = G.BUILDINGS[b.type], [dx, dy] = doorPoint(b);
+        const u = { id: st.nextId++, kind: def.job, x: dx, y: dy, path: [], face: 1, anim: 0, action: 'walk', carry: null, hidden: true,
+          timer: 1, lastTile: -1, home: b, job: 'rest', food: o.food ?? CFG.MEAL_INTERVAL };
+        b.worker = u; st.units.push(u);
+      }
+      if (b.type === 'hq') st.hq = b;
+    }
+    st.animals = d.animals.map(a => ({ ...a, path: [], face: 1, anim: 0, timer: Math.random() * 3 }));
+    if (G.ui) G.ui.quest = d.quest || 0;
+    if (d.cam && G.cam) Object.assign(G.cam, d.cam);
+    W.fogDirty = true; W.terrainDirty = true;
+  };
+  const SAVE_KEY = 'inselsiedler-save-v1';
+  G.saveGame = function () {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.serialize())); G.lastSave = new Date(); return true; } catch (e) { return false; }
+  };
+  G.loadGame = function () {
+    try { const raw = localStorage.getItem(SAVE_KEY); if (!raw) return false; G.deserialize(JSON.parse(raw)); return true; } catch (e) { console.warn('Spielstand defekt', e); return false; }
+  };
+  G.clearSave = function () { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* egal */ } };
+
   // ---------- Hauptupdate ----------
   G.update = function (dt) {
     st.time += dt;
@@ -701,7 +848,9 @@
       else if (b.state === 'site' && !b.builder) b.status = 'Wartet auf einen Handwerker';
       const def = G.BUILDINGS[b.type];
       if (b.state === 'done' && def.job && !b.worker) {
-        if (assignResident(b)) b.alert = null; else { b.status = 'Kein freier Bewohner'; b.alert = 'worker'; }
+        const why = assignResident(b);
+        if (!why) b.alert = null;
+        else { b.status = why === 'tool' ? 'Kein Werkzeug für einen neuen Arbeiter' : 'Kein freier Bewohner'; b.alert = why; }
       }
       if (b.upgrading && !b.builder && st.builders > 0) assignBuilder(b);
     }
@@ -718,6 +867,7 @@
     }
     for (const b of st.buildings) if (b.type === 'mill' && b.state === 'done') b.angle += dt * (b.working ? 2.6 : 0.3);
     updateAnimals(dt);
+    updateHouses(dt);
     updateNature(dt);
     updatePopulation(dt);
     for (const p of st.particles) { p.life -= dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; }

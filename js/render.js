@@ -66,6 +66,8 @@
     const [wx, wy] = W.toWorld(n.x + 0.5, n.y + 0.5);
     if (n.kind === 'rock') return spr(n.amount > 3 ? S.bigRocks[n.v] : S.rocks[n.v], wx, wy);
     if (n.kind === 'bush') return spr(S.bush, wx, wy);
+    if (n.kind === 'vein') return spr(S.veins[n.res], wx, wy);
+    if (n.kind === 'peak') return spr(S.peaks[n.v], wx, wy);
     if (n.kind === 'field') { const [tx, ty] = W.tileTop(n.x, n.y); return ctx.drawImage(S.field[n.state], tx - 16, ty - 8); }
     if (n.state === 'stump') return spr(S.stump, wx, wy);
     if (n.state === 'sapling') return spr(S.sapling, wx, wy);
@@ -86,7 +88,7 @@
   function drawBuilding(b) {
     const [tx, ty] = W.tileTop(b.x, b.y);
     if (b.state === 'done') {
-      spr(S.buildings[b.type], tx, ty);
+      spr(S.buildings[b.type === 'house' && b.tier === 2 ? 'house2' : b.type], tx, ty);
       if (b.type === 'hq') drawFlag(tx + S.flagTop[0], ty + S.flagTop[1]);
       if (b.type === 'mill') drawBlades(tx + S.millHub[0], ty + S.millHub[1], b.angle);
       if (b.type !== 'hq' && b.workerHome && b.worker && b.worker.hidden) drawSmoke(b, tx, ty);
@@ -173,13 +175,19 @@
     ctx.restore();
   }
   // Warnblase über einem Gebäude (z. B. keine Bäume in Reichweite)
-  const SOURCE_ICON = { tree: 'tree', rock: 'rock', water: 'water', deer: 'deer', cow: 'cow', sapling: 'sapling', field: 'field' };
+  const SOURCE_ICON = { tree: 'tree', rock: 'rock', water: 'water', deer: 'deer', cow: 'cow', sheep: 'sheep', sapling: 'sapling', field: 'field', oreVein: 'oreVein', coalVein: 'coalVein' };
   function drawAlert(b) {
     const def = G.BUILDINGS[b.type], kind = b.storeFull && b.out > 0 ? 'storefull' : b.alert;
     if (!kind || b.state !== 'done') return;
-    const ic = kind === 'none' ? SOURCE_ICON[def.from && def.from[0]] : kind === 'input' ? def.input : kind === 'worker' ? 'resident'
+    const ic = kind === 'none' ? SOURCE_ICON[def.from && def.from[0]] : kind === 'input' ? (b.missing === 'food' ? 'food' : b.missing) : kind === 'worker' ? 'resident'
+      : kind === 'tool' ? 'tools' : kind === 'paused' ? 'pause'
       : kind === 'storefull' ? 'storage' : (def.produces === 'donkey' ? 'donkey' : def.produces);
     const [tx, ty] = W.tileTop(b.x, b.y), sp = S.buildings[b.type];
+    if (kind === 'paused') { // dunkle Blase mit Pausezeichen
+      const x = Math.round(tx - 10), y = Math.round(ty - sp.ay - 20);
+      ctx.drawImage(S.bubble, x, y); ctx.fillStyle = '#3a2a1a'; ctx.fillRect(x + 6, y + 4, 3, 10); ctx.fillRect(x + 11, y + 4, 3, 10);
+      return;
+    }
     const x = Math.round(tx - 10), y = Math.round(ty - sp.ay - 20 + Math.sin(st.time * 3) * 1.5);
     ctx.drawImage(S.bubble, x, y);
     const img = S.iconImg[ic]; if (img && img.complete) ctx.drawImage(img, x + 3, y + 2);

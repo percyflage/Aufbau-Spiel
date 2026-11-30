@@ -122,6 +122,9 @@
     }
   }));
   S.sand = [0, 1].map(() => tile('#e2c47e', '#cfab64', '#efd99c'));
+  S.mountain = [0, 1].map(() => tile('#7f766c', '#686058', '#958b80', p => {
+    for (let k = 0; k < 4; k++) { const x = 6 + Math.floor(R() * 20), y = 4 + Math.floor(R() * 8); if (diamondIn(x, y)) { p.set(x, y, '#4e4842'); p.set(x + 1, y, '#a89e92'); } }
+  }));
   function water(base, dark, light) {
     return tile(base, dark, base, p => {
       for (let k = 0; k < 3; k++) {
@@ -239,6 +242,27 @@
     p.outline('#262a31');
     return { c: p.canvas(), ax: 9, ay: 12 };
   });
+  S.peaks = [0, 1].map(i => {
+    const p = new Pix(30, 34), w = i ? 13 : 11, top = i ? 4 : 8;
+    for (let y = top; y < 32; y++) {
+      const hw = (y - top) / (32 - top) * w;
+      for (let x = Math.floor(15 - hw); x <= Math.ceil(15 + hw); x++) {
+        const t = (x - (15 - hw)) / (2 * hw + 0.01) + (bayer(x, y) - 0.5) * 0.25;
+        p.set(x, y, y < top + 6 + (x % 3) ? (t < 0.6 ? '#f4f6f8' : '#c8d0d8') : t < 0.35 ? '#a39a90' : t < 0.65 ? '#857c72' : '#615a52');
+      }
+    }
+    p.outline('#2a2622');
+    return { c: p.canvas(), ax: 15, ay: 31 };
+  });
+  S.veins = {};
+  for (const [k, cols] of [['ore', ['#b0602a', '#e08a40']], ['coal', ['#141418', '#2e2e34']]]) {
+    const p = new Pix(22, 18);
+    blobs(p, [{ x: 11, y: 10, r: 7 }, { x: 6, y: 12, r: 4 }, { x: 16, y: 12, r: 4 }], ['#4f4a46', '#6b645e', '#8a827a', '#a89e94']);
+    const r2 = rng(k.length * 7);
+    for (let n = 0; n < 14; n++) { const x = 4 + Math.floor(r2() * 14), y = 5 + Math.floor(r2() * 10); if (p.get(x, y)) { p.set(x, y, cols[0]); if (r2() < 0.5) p.set(x + 1, y, cols[1]); } }
+    p.outline('#221e1a');
+    S.veins[k] = { c: p.canvas(), ax: 11, ay: 16 };
+  }
   S.bush = (() => {
     const p = new Pix(14, 10);
     blobs(p, [{ x: 5, y: 6, r: 4 }, { x: 9, y: 5.5, r: 4 }], ['#2d6a2c', '#3f8a35', '#5aa845', '#7cc45a']);
@@ -256,6 +280,7 @@
   // Kleine Hütte (1x1), per Optionen eingefärbt. Anker = obere Ecke der Grundfläche
   function hut(o) {
     const W = 40, H = 50, ox = 20, oy = 32, P = iso(ox, oy), p = new Pix(W, H);
+    const WH = o.wallH || 13, RH = o.ridge || 25, EH = WH - 1, slope = (RH - EH) / 0.44;
     const roofBack = (x, y) => ((Math.floor((y - x * 0.5) / 3)) & 1) ? o.roof[3] : o.roof[4];
     const roofFront = (x, y) => {
       const s = Math.floor((y - x * 0.5 + 100) / 3);
@@ -267,23 +292,28 @@
         if (h % 3 < 0.9 || ((t * 16 + off) % 6) < 0.9) return lit ? '#6f6a66' : '#4f4b48';
         return ((row * 7 + Math.floor((t * 16 + off) / 6) * 3) % 5 === 0) ? (lit ? '#b2aca6' : '#837d78') : (lit ? '#9d978f' : '#726c67');
       }
+      if (o.plaster) { // Fachwerk
+        if (Math.abs(h - WH / 2) < 0.7 || (t * 16) % 7 < 1.1) return lit ? '#5a3a1e' : '#432a15';
+        return lit ? '#eadfc3' : '#c4b897';
+      }
       return Math.floor(h) % 3 === 0 ? o.wall[lit ? 1 : 3] : o.wall[lit ? 0 : 2];
     };
-    p.poly([P(0.08, 0.06, 12), P(0.92, 0.06, 12), P(0.92, 0.5, 25), P(0.08, 0.5, 25)], roofBack);
+    p.poly([P(0.08, 0.06, EH), P(0.92, 0.06, EH), P(0.92, 0.5, RH), P(0.08, 0.5, RH)], roofBack);
     // linke Wand mit Tür
-    faceV(p, ox, oy, 0.8, 0.2, 0.8, 0, 13, (u, h) => {
+    faceV(p, ox, oy, 0.8, 0.2, 0.8, 0, WH, (u, h) => {
+      if (o.plaster && h > 11 && h < 15.5 && Math.abs(u - 0.32) < 0.07) return h < 11.8 ? '#5a3a1e' : '#2c3a58';
       if (u > 0.44 && u < 0.62 && h < 9) return (u < 0.465 || u > 0.595 || h > 8) ? '#5a3a1e' : (h > 4 && h < 5.2 && u > 0.56 ? '#d9b062' : '#3b2414');
       if (h < 2) return '#7a7068';
       return wall(u, h, true);
     });
     // rechte Wand mit Giebel und Fenster
-    faceU(p, ox, oy, 0.8, 0.2, 0.8, 0, 13, (v, h) => {
+    faceU(p, ox, oy, 0.8, 0.2, 0.8, 0, WH, (v, h) => {
       if (v > 0.38 && v < 0.62 && h > 5 && h < 10) return (v < 0.41 || v > 0.59 || h < 6 || h > 9) ? '#5a3a1e' : (Math.abs(v - 0.5) < 0.02 ? '#5a3a1e' : '#2c3a58');
       if (h < 2) return '#5f5750';
       return wall(v, h, false);
-    }, v => 24 - Math.abs(v - 0.5) * 29.5);
-    p.poly([P(0.08, 0.5, 25), P(0.92, 0.5, 25), P(0.92, 0.94, 12), P(0.08, 0.94, 12)], roofFront);
-    const a = P(0.92, 0.5, 25), b = P(0.92, 0.94, 12), c = P(0.92, 0.06, 12);
+    }, v => RH - 1 - Math.abs(v - 0.5) * slope);
+    p.poly([P(0.08, 0.5, RH), P(0.92, 0.5, RH), P(0.92, 0.94, EH), P(0.08, 0.94, EH)], roofFront);
+    const a = P(0.92, 0.5, RH), b = P(0.92, 0.94, EH), c = P(0.92, 0.06, EH);
     p.line(a[0], a[1], b[0], b[1], o.roof[5]); p.line(a[0], a[1], c[0], c[1], o.roof[5]);
     o.extras(p, (u, v, h) => P(u, v, h).map(Math.round));
     p.outline('#21150c');
@@ -531,9 +561,81 @@
     },
   });
 
+  // --- Bergbau & Handwerk ---
+  function mine(res) {
+    const ox = 20, oy = 32, P = iso(ox, oy), p = new Pix(40, 50);
+    blobs(p, [{ x: 20, y: 30, r: 13 }, { x: 13, y: 33, r: 9 }, { x: 28, y: 33, r: 9 }], ['#4a4440', '#5e5752', '#756d66', '#8d847b', '#a59b90']);
+    for (let y = 0; y < 50; y++) for (let x = 0; x < 40; x++) if (p.get(x, y) && y > 45) p.set(x, y, null);
+    p.poly([[13, 46], [13, 33], [20, 29], [27, 33], [27, 46]], '#1a1410'); // Stollen
+    p.line(13, 46, 13, 32, '#7a4d2a'); p.line(14, 46, 14, 32, '#5e3a1f'); p.line(27, 46, 27, 32, '#7a4d2a'); p.line(26, 46, 26, 32, '#5e3a1f'); p.line(12, 31, 28, 31, '#8e5f34'); p.line(12, 32, 28, 32, '#6e4726');
+    p.line(17, 46, 22, 44, '#8a8a8a'); p.line(19, 46, 24, 44, '#8a8a8a'); // Schienen
+    const c = res === 'coal' ? ['#1e1e22', '#3a3a40'] : ['#8a4a2a', '#b06a3a'];
+    p.rect(29, 41, 7, 4, '#6e4726'); p.rect(30, 39, 5, 2, c[0]); p.set(31, 38, c[1]); p.set(33, 39, c[1]); p.set(30, 45, '#2a2a2a'); p.set(35, 45, '#2a2a2a');
+    p.outline('#1c120b');
+    return { c: p.canvas(), ax: ox, ay: oy };
+  }
+  const smelterHut = () => hut({
+    roof: ['#5e5a58', '#787270', '#504c4a', '#3a3634', '#46423f', '#2a2624'], stone: true,
+    extras(p, P) {
+      const [cx, cy] = P(0.3, 0.3, 20); p.rect(cx - 2, cy - 14, 5, 16, '#7a7470'); p.rect(cx - 2, cy - 14, 5, 2, '#4a4644'); p.rect(cx - 2, cy - 15, 5, 1, '#ff8a30');
+      const [fx, fy] = P(1.0, 0.5, 0); for (let y = -6; y <= 0; y++) for (let x = -4; x <= 4; x++) if (x * x / 16 + y * y / 36 <= 1) p.set(fx + x, fy + y, '#8d8784');
+      p.rect(fx - 2, fy - 3, 4, 3, '#ff7a20'); p.set(fx - 1, fy - 2, '#ffd060'); p.set(fx, fy - 1, '#ffe090');
+    },
+  });
+  const smithHut = () => hut({
+    roof: ['#4a4a52', '#5e5e68', '#40404a', '#30303a', '#383842', '#22222a'], wall: ['#8e6a46', '#6e4e30', '#6a4e32', '#4e3824'],
+    extras(p, P) {
+      const [ax, ay] = P(1.0, 0.5, 0); p.rect(ax - 1, ay - 3, 3, 3, '#4a4644'); p.rect(ax - 3, ay - 5, 7, 2, '#5e5e68'); p.set(ax + 3, ay - 5, '#8a8a92'); // Amboss
+      const [hx, hy] = P(0.82, 0.25, 0); p.line(hx, hy, hx + 1, hy - 8, '#7a4d2a'); p.rect(hx - 1, hy - 10, 4, 2, '#8a9099');
+    },
+  });
+  function wellSprite() {
+    const ox = 20, oy = 32, P = iso(ox, oy), p = new Pix(40, 50);
+    for (let y = 0; y < 50; y++) for (let x = 0; x < 40; x++) { // runder Steinring
+      const dx = (x + 0.5 - 20) / 11, dy = (y + 0.5 - 40) / 5.5;
+      if (dx * dx + dy * dy <= 1) p.set(x, y, dx * dx + dy * dy < 0.55 ? '#2a5a8a' : ((x + y) % 4 === 0 ? '#6f6a66' : '#9d978f'));
+    }
+    for (let y = 40; y < 45; y++) for (let x = 0; x < 40; x++) { const dx = (x + 0.5 - 20) / 11; if (Math.abs(dx) <= 1 && y < 40 + 5.5 * Math.sqrt(1 - dx * dx) + 3) if (!p.get(x, y) || y > 42) p.set(x, y, (x % 4 === 0 || y === 43) ? '#5e5a56' : '#827c77'); }
+    p.line(10, 40, 10, 22, '#6e4524'); p.line(30, 40, 30, 22, '#6e4524'); p.line(10, 26, 30, 26, '#8e5f34');
+    p.poly([[6, 23], [20, 14], [34, 23], [20, 25]], (x, y) => ((x + y) % 3 ? '#a0522d' : '#8e4725'));
+    p.line(20, 26, 20, 33, '#cfcfcf'); p.rect(18, 33, 4, 3, '#8a5a32');
+    p.outline('#1c120b');
+    return { c: p.canvas(), ax: ox, ay: oy };
+  }
+  const breweryHut = () => hut({
+    roof: ['#3f7a5a', '#55926e', '#356a4c', '#285038', '#2e5a40', '#1c3a28'], wall: PLANKS,
+    extras(p, P) { for (const [v, h] of [[0.3, 0], [0.62, 0], [0.46, 6]]) { const [x, y] = P(1.0, v, h); barrel(p, x, y); } },
+  });
+  const house1 = () => hut({
+    roof: ['#d6ae4f', '#e8c565', '#c99f45', '#9b7a32', '#ad8a3a', '#8a6a2a'], wall: ['#d8c8a0', '#b8a880', '#a89870', '#887850'],
+    extras(p, P) { const [x, y] = P(0.98, 0.5, 4); p.rect(x - 2, y - 1, 5, 2, '#7a4d2a'); p.set(x - 1, y - 2, '#e05050'); p.set(x + 1, y - 2, '#f0e060'); },
+  });
+  const house2 = () => hut({
+    roof: ['#b8432f', '#d0574a', '#a3382a', '#7e2a1e', '#94352a', '#6d241a'], plaster: true, wallH: 20, ridge: 32,
+    extras(p, P) {
+      const [cx, cy] = P(0.3, 0.3, 26); p.rect(cx - 1, cy - 8, 4, 9, '#8d8784'); p.rect(cx - 1, cy - 8, 4, 1, '#5e5a58');
+      const [x, y] = P(0.98, 0.5, 6); p.rect(x - 2, y - 1, 5, 2, '#7a4d2a'); p.set(x - 1, y - 2, '#e05050'); p.set(x + 1, y - 2, '#e070c0');
+    },
+  });
+  const sheepHut = () => hut({
+    roof: ['#c9b48a', '#dcc89c', '#b8a378', '#8e7c58', '#9c8a64', '#6e5e40'], wall: PLANKS,
+    extras(p, P) {
+      for (const v of [0.1, 0.5, 0.9]) { const [x, y] = P(1.02, v, 0); p.line(x, y, x, y - 5, '#8e5f34'); }
+      const [x, y] = P(1.0, 0.3, 0); p.rect(x - 2, y - 4, 5, 4, '#f2f0ea'); p.set(x, y - 2, '#d8d4cc');
+    },
+  });
+  const weaverHut = () => hut({
+    roof: ['#7a5aa0', '#9070b8', '#6a4c8c', '#4e3868', '#583e74', '#3a2850'], wall: PLANKS,
+    extras(p, P) {
+      for (const [v, col] of [[0.3, '#c0392b'], [0.5, '#2f6fd1'], [0.7, '#e8c040']]) { const [x, y] = P(1.0, v, 0); p.rect(x - 1, y - 6, 3, 6, col); p.set(x, y - 6, '#f0f0f0'); }
+    },
+  });
+
   S.buildings = { hq: hq(), lumberjack: lumberHut(), forester: foresterHut(), quarry: quarryHut(), fisher: fisherHut(),
     farm: farmHut(), mill: mill(), bakery: bakeryHut(), warehouse: warehouseHut(), hunter: hunterHut(),
-    cowfarm: cowfarmHut(), dairy: dairyHut(), donkeyfarm: donkeyHut() };
+    cowfarm: cowfarmHut(), dairy: dairyHut(), donkeyfarm: donkeyHut(),
+    coalmine: mine('coal'), oremine: mine('ore'), smelter: smelterHut(), toolsmith: smithHut(), well: wellSprite(), brewery: breweryHut(),
+    house: house1(), house2: house2(), sheepfarm: sheepHut(), weaver: weaverHut() };
   S.sites = { 1: [siteFoundation(1), siteFrame(1)], 2: [siteFoundation(2), siteFrame(2)] };
 
   // ---------- Weizenfelder ----------
@@ -579,6 +681,7 @@
     farmer:      { H: '#e0c060', T: '#b04a3a', D: '#8a3a2e', P: '#4a5a8a' },
     carrier:     { H: '#4a2e18', T: '#8a6a4a', D: '#6e5236', P: '#4a3b2a' },
     hunter:      { H: '#4e6e36', T: '#5a7a3a', D: '#465e2c', P: '#5a4632' },
+    shepherd:    { H: '#8e6a46', T: '#6a8a4a', D: '#506a38', P: '#5a4632' },
     herder:      { H: '#a87a48', T: '#e8dcc0', D: '#c8b898', P: '#4a5a8a' },
     cheesemaker: { H: '#f0c040', T: '#e8e4dc', D: '#c8c0b0', P: '#5a4632' },
     breeder:     { H: '#7a5a3a', T: '#7a8a5a', D: '#5e6c44', P: '#4a3b2a' },
@@ -673,7 +776,10 @@
     ? ['.'.repeat(a) + 'L.L' + '.'.repeat(b - a - 3) + 'L.L' + '.'.repeat(w - b - 3), '.'.repeat(a) + 'L.L' + '.'.repeat(b - a - 3) + 'L.L' + '.'.repeat(w - b - 3), '.'.repeat(a) + 'F.F' + '.'.repeat(b - a - 3) + 'F.F' + '.'.repeat(w - b - 3)]
     : ['.'.repeat(a + 1) + 'LL' + '.'.repeat(b - a - 2) + 'LL' + '.'.repeat(w - b - 3), '.'.repeat(a + 1) + 'L' + '.'.repeat(b - a) + 'L' + '.'.repeat(w - b - 3), '.'.repeat(a + 1) + 'F' + '.'.repeat(b - a) + 'F' + '.'.repeat(w - b - 3)];
   const withBags = rows => rows.map((r, y) => (y >= 3 && y <= 6 ? r.slice(0, 3) + (y === 3 ? 'SSSSSS' : 'SsSSsS') + r.slice(9) : r));
+  const SHEEP = ['............', '.WWWWWWW.KK.', 'WWWWWWWWWKKE', 'WwWWWwWWWKK.', 'WWWWWWWWW...', '.WwWWWWwW...'];
+  const SHEEP_PAL = { W: '#f4f2ec', w: '#d8d4cc', K: '#2a2a2a', E: '#f0f0f0', L: '#2a2a2a', F: '#1a1a1a' };
   S.animals = {
+    sheep: [animal([...SHEEP, ...legs(12, 1, 6, true)], SHEEP_PAL, 12, 9), animal([...SHEEP, ...legs(12, 1, 6, false)], SHEEP_PAL, 12, 9)],
     deer: [animal([...DEER, ...legs(14, 1, 8, true)], DEER_PAL, 14, 11), animal([...DEER, ...legs(14, 1, 8, false)], DEER_PAL, 14, 11)],
     cow: [animal([...COW, ...legs(16, 1, 10, true)], COW_PAL, 16, 11), animal([...COW, ...legs(16, 1, 10, false)], COW_PAL, 16, 11)],
     donkey: [animal([...DONKEY, ...legs(14, 2, 9, true)], DONKEY_PAL, 14, 11), animal([...DONKEY, ...legs(14, 2, 9, false)], DONKEY_PAL, 14, 11)],
@@ -720,6 +826,19 @@
     sapling: icon(p => { p.rect(5, 10, 5, 3, '#a0522d'); p.line(7, 10, 7, 5, '#6e4524'); p.rect(4, 3, 3, 3, '#5aa845'); p.rect(8, 2, 3, 3, '#7cc45a'); }),
     clock: icon(p => { for (let a = 0; a < 40; a++) p.set(Math.round(7 + Math.cos(a / 40 * 6.283) * 5.5), Math.round(7 + Math.sin(a / 40 * 6.283) * 5.5), '#3a2a1a'); for (let y = 3; y < 12; y++) for (let x = 3; x < 12; x++) if ((x - 7) ** 2 + (y - 7) ** 2 < 25) p.set(x, y, '#f3e6c4'); p.line(7, 7, 7, 3, '#3a2a1a'); p.line(7, 7, 10, 8, '#c0392b'); }),
     storage: icon(p => { p.rect(1, 6, 12, 7, '#b07a45'); p.poly([[0, 7], [7, 1], [14, 7]], '#7a5a3a'); p.rect(5, 8, 4, 5, '#3a2412'); }),
+    tools: icon(p => { p.line(2, 12, 9, 5, '#7a4d2a'); p.rect(8, 2, 5, 3, '#8a9099'); p.line(12, 12, 5, 5, '#7a4d2a'); p.line(3, 4, 6, 1, '#c9ced6'); p.line(3, 4, 6, 7, '#c9ced6'); }),
+    ore: icon(p => { blobs(p, [{ x: 7, y: 8, r: 5.5 }], ['#4f4a46', '#6b645e', '#8a827a', '#a89e94']); for (const [x, y] of [[5, 6], [8, 8], [6, 10], [9, 5]]) { p.set(x, y, '#e08a40'); p.set(x + 1, y, '#b0602a'); } }),
+    coal: icon(p => blobs(p, [{ x: 5, y: 9, r: 4 }, { x: 10, y: 9, r: 3.5 }, { x: 8, y: 5, r: 3.5 }], ['#0e0e12', '#1e1e24', '#34343c', '#50505a'])),
+    iron: icon(p => { for (const [x, y] of [[1, 8], [6, 8], [3.5, 4]]) { p.poly([[x, y + 4], [x + 1.5, y], [x + 7, y], [x + 8.5, y + 4]], '#8a94a0'); p.line(Math.round(x + 2), y + 1, Math.round(x + 6), y + 1, '#c8d0d8'); } }),
+    beer: icon(p => { p.rect(3, 4, 7, 9, '#e0a030'); p.rect(3, 2, 7, 3, '#f8f4e8'); p.rect(10, 6, 2, 1, '#c8c0b0'); p.rect(11, 6, 1, 5, '#c8c0b0'); p.rect(10, 10, 2, 1, '#c8c0b0'); p.line(5, 6, 5, 11, '#f0c060'); }),
+    wool: icon(p => { blobs(p, [{ x: 7, y: 7, r: 5.5 }], ['#c8c4bc', '#e0dcd4', '#f4f2ec', '#ffffff']); p.line(3, 6, 10, 9, '#c8c4bc'); p.line(4, 10, 11, 5, '#c8c4bc'); }),
+    cloth: icon(p => { p.rect(1, 5, 12, 3, '#c0392b'); p.rect(1, 8, 12, 3, '#a0301f'); p.rect(1, 5, 12, 1, '#e05a4a'); p.rect(2, 3, 10, 2, '#2f6fd1'); }),
+    sheep: icon(p => { blobs(p, [{ x: 6, y: 7, r: 4.5 }], ['#d8d4cc', '#f4f2ec', '#ffffff']); p.rect(10, 4, 3, 4, '#2a2a2a'); for (const x of [3, 5, 7, 9]) p.rect(x, 11, 1, 2, '#2a2a2a'); }),
+    house: icon(p => { p.rect(2, 7, 10, 6, '#d8c8a0'); p.poly([[0, 8], [7, 1], [14, 8]], '#b8432f'); p.rect(6, 9, 3, 4, '#5a3a1e'); p.rect(3, 9, 2, 2, '#2c3a58'); }),
+    citizen: icon(p => { p.rect(5, 1, 4, 4, '#f0c090'); p.rect(4, 0, 6, 2, '#2a2a2a'); p.rect(3, 6, 8, 5, '#7a3aa0'); p.rect(3, 6, 8, 1, '#e8c040'); p.rect(4, 11, 2, 2, '#3a2a1a'); p.rect(8, 11, 2, 2, '#3a2a1a'); }),
+    oreVein: icon(p => { blobs(p, [{ x: 7, y: 8, r: 5.5 }], ['#4f4a46', '#6b645e', '#8a827a']); p.set(5, 6, '#e08a40'); p.set(8, 9, '#e08a40'); p.set(9, 5, '#e08a40'); }),
+    coalVein: icon(p => { blobs(p, [{ x: 7, y: 8, r: 5.5 }], ['#4f4a46', '#6b645e', '#8a827a']); p.rect(5, 6, 2, 2, '#141418'); p.rect(8, 9, 2, 1, '#141418'); }),
+    pause: icon(p => { p.rect(3, 2, 3, 10, '#f3e6c4'); p.rect(8, 2, 3, 10, '#f3e6c4'); }),
     demolish: icon(p => { p.line(2, 12, 9, 5, '#7a4d2a'); p.line(3, 12, 10, 5, '#5e3a1f'); p.poly([[6, 3], [10, 1], [13, 4], [11, 8]], '#8a9099'); p.line(1, 1, 5, 5, '#e05050'); p.line(5, 1, 1, 5, '#e05050'); }),
     road: icon(p => { p.poly([[1, 13], [5, 1], [9, 1], [13, 13]], '#b8946a'); p.line(7, 3, 7, 4, '#f3e6c4'); p.line(7, 7, 7, 8, '#f3e6c4'); p.line(7, 11, 7, 12, '#f3e6c4'); }),
     sound: icon(p => { p.rect(2, 5, 3, 4, '#ddd'); p.poly([[5, 5], [9, 1], [9, 13], [5, 9]], '#ddd'); }),
