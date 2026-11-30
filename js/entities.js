@@ -4,7 +4,7 @@
   const st = (G.state = {
     res: {}, residents: G.START_POP.residents, builders: G.START_POP.builders,
     buildings: [], units: [], particles: [], floaters: [],
-    stats: { wood: 0, stone: 0, fish: 0, planted: 0, roads: 0 }, time: 0, nextId: 1, selected: null,
+    stats: { wood: 0, stone: 0, fish: 0, wheat: 0, flour: 0, bread: 0, planted: 0, roads: 0, born: 0, eaten: 0 }, birthT: 0, time: 0, nextId: 1, selected: null,
   });
   for (const k in G.RESOURCES) st.res[k] = G.RESOURCES[k].start;
 
@@ -25,7 +25,7 @@
   function addBuilding(type, x, y, state) {
     const def = G.BUILDINGS[type];
     const b = { id: st.nextId++, type, x, y, size: def.size, state, progress: state === 'done' ? 1 : 0,
-      builder: null, worker: null, workerHome: false, produced: 0, status: '' };
+      builder: null, worker: null, workerHome: false, produced: 0, status: '', stock: 0, reservedOut: 0, angle: 0, working: false };
     for (let j = 0; j < def.size; j++) for (let i = 0; i < def.size; i++) {
       W.buildingAt[W.idx(x + i, y + j)] = b.id; W.nature.delete(W.idx(x + i, y + j));
     }
@@ -151,7 +151,7 @@
   }
   function moveIn(u, b) {
     const def = G.BUILDINGS[b.type];
-    u.kind = def.job; u.home = b; u.job = 'rest'; u.timer = def.restTime;
+    u.kind = def.job; u.home = b; u.job = 'rest'; u.timer = def.restTime; u.food = CFG.MEAL_INTERVAL;
     b.workerHome = true; b.status = JOBS[def.job].text.rest;
     G.sfx('done'); floatText(b, `${def.jobName} zieht ein!`, '#bfe7a0');
   }
@@ -239,7 +239,43 @@
         return null;
       },
     },
+    farmer: {
+      step: 0.5, sfx: 'dig',
+      text: { rest: 'Bauer ruht sich aus', go: 'Geht aufs Feld', back: 'Bringt Weizen zur Farm', none: 'Kein Platz für Felder – lass Platz um die Farm frei' },
+      find(b) {
+        const own = [...W.nature.values()].filter(n => n.kind === 'field' && n.owner === b.id && !n.reserved);
+        const [cx, cy] = center(b), near = n => Math.hypot(n.x + 0.5 - cx, n.y + 0.5 - cy);
+        const ripe = own.filter(n => n.state === 'ripe').sort((a, c) => near(a) - near(c))[0];
+        if (ripe) return { task: 'harvest', n: ripe, x: ripe.x, y: ripe.y };
+        const stub = own.find(n => n.state === 'stubble');
+        if (stub) return { task: 'sow', n: stub, x: stub.x, y: stub.y };
+        const all = [...W.nature.values()].filter(n => n.kind === 'field' && n.owner === b.id).length;
+        if (all >= G.BUILDINGS[b.type].maxFields) return null;
+        const R = G.BUILDINGS[b.type].workRadius, opts = [];
+        for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
+          const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+          if (d <= R && fieldFree(x, y)) opts.push({ task: 'sow', n: null, x, y, d: d + Math.random() * 0.3 });
+        }
+        return opts.sort((a, c) => a.d - c.d)[0] || null;
+      },
+      stand: (u, t) => ({ tile: [t.x, t.y], end: [t.x + 0.5, t.y + 0.5] }),
+      actionFor: t => (t.task === 'harvest' ? 'scythe' : 'dig'),
+      workText: t => (t.task === 'harvest' ? 'Erntet Weizen' : 'Sät Weizen'),
+      hit: (u, t) => chips(t, t.task === 'harvest' ? ['#f0d070', '#d8b048'] : ['#7a4d2a', '#a8743f']),
+      finish(u, t) {
+        if (t.task === 'harvest') { t.n.state = 'stubble'; t.n.t = 0; return 'wheat'; }
+        if (t.n) { t.n.state = 'sown'; t.n.t = 0; }
+        else if (fieldFree(t.x, t.y)) W.nature.set(W.idx(t.x, t.y), { kind: 'field', x: t.x, y: t.y, owner: u.home.id, state: 'sown', t: 0 });
+        return null;
+      },
+    },
+    miller: { processor: true, text: { rest: 'Müller wartet', go: 'Holt Weizen von der Farm', back: 'Bringt Weizen zur Mühle', work: 'Mahlt Mehl', none: 'Wartet auf Weizen von einer Getreidefarm' } },
+    baker: { processor: true, text: { rest: 'Bäcker wartet', go: 'Holt Mehl von der Windmühle', back: 'Bringt Mehl zur Bäckerei', work: 'Backt Brot', none: 'Wartet auf Mehl von einer Windmühle' } },
   });
+  function fieldFree(x, y) {
+    const i = W.idx(x, y);
+    return W.inside(x, y) && W.tiles[i] === 2 && W.buildingAt[i] < 0 && !W.road[i] && !W.nature.has(i) && !isFrontTile(x, y);
+  }
   function plantable(x, y) {
     const i = W.idx(x, y);
     if (!W.inside(x, y) || W.tiles[i] !== 2 || W.road[i] || W.nature.has(i)) return false;
@@ -252,31 +288,33 @@
     const b = u.home, def = G.BUILDINGS[b.type], job = JOBS[u.kind];
     if (u.job === 'rest') {
       u.timer -= dt; if (u.timer > 0) return;
+      eat(u);
       const t = job.find(b, u);
       if (!t) { b.status = job.text.none; u.timer = 3; return; }
       const spot = job.stand ? job.stand(u, t) : spotNextTo(u, t.x, t.y);
       if (!spot) { u.timer = 2; return; }
-      t.reserved = true; u.target = t;
+      (t.n || t).reserved = true; u.target = t;
       if (job.start) job.start(u, t);
       const ok = walkTo(u, spot.tile[0], spot.tile[1], spot.end, () => {
-        u.job = 'work'; u.action = job.action; u.timer = 0; b.status = job.text.work;
+        u.job = 'work'; u.action = job.actionFor ? job.actionFor(t) : job.action; u.timer = 0;
+        b.status = (job.workText ? job.workText(t) : job.text.work) + (hungry(u) ? ' (hungrig)' : '');
         const f = job.face ? job.face(t) : [t.x, t.y]; faceTo(u, f[0] + 0.5, f[1] + 0.5);
       });
-      if (!ok) { t.reserved = false; u.target = null; u.carry = null; u.timer = 2; return; }
+      if (!ok) { (t.n || t).reserved = false; u.target = null; u.carry = null; u.timer = 2; return; }
       u.job = 'go'; b.status = job.text.go;
     } else if (u.job === 'work') {
       const before = Math.floor(u.timer / job.step);
       u.timer += dt;
       const now = Math.floor(u.timer / job.step);
       if (now !== before && now % 2 === 0) { if (job.sfx) G.sfx(job.sfx); job.hit(u, u.target); }
-      if (u.timer >= def.workTime) {
-        const t = u.target; t.reserved = false;
+      if (u.timer >= def.workTime * hungerF(u)) {
+        const t = u.target; (t.n || t).reserved = false;
         const item = job.finish(u, t);
         u.target = null; u.carry = item; u.job = 'back'; b.status = job.text.back;
         enter(u, b, () => {
-          u.carry = null; u.job = 'rest'; u.timer = def.restTime; b.status = job.text.rest;
+          u.carry = null; u.job = 'rest'; u.timer = def.restTime * hungerF(u); b.status = job.text.rest;
           if (item && def.produces) {
-            st.res[def.produces]++; st.stats[def.produces]++; b.produced++;
+            st.res[def.produces]++; st.stats[def.produces]++; b.produced++; if (def.localStock) b.stock++;
             floatText(b, `+1 ${G.RESOURCES[def.produces].name}`, '#ffd48a'); G.sfx('coin');
           }
         });
@@ -284,10 +322,106 @@
     }
   }
 
+  // ---------- Verarbeiter (Müller, Bäcker) ----------
+  const alive = b => st.buildings.includes(b);
+  function updateProcessor(u, dt) {
+    const b = u.home, def = G.BUILDINGS[b.type], job = JOBS[u.kind], inName = G.RESOURCES[def.input].name;
+    if (u.job === 'rest') {
+      u.timer -= dt; if (u.timer > 0) return;
+      eat(u);
+      const [cx, cy] = center(b);
+      const src = st.buildings.filter(o => o.type === def.inputFrom && o.state === 'done' && o.stock - o.reservedOut > 0)
+        .sort((a, c) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(c.x - cx, c.y - cy))[0];
+      if (!src) { b.status = job.text.none; u.timer = 2; return; }
+      const [fx, fy] = frontTile(src);
+      if (!walkTo(u, fx, fy, null, () => fetch(u, src))) { u.timer = 2; return; }
+      src.reservedOut++; u.src = src; u.job = 'go'; b.status = job.text.go;
+    } else if (u.job === 'work') {
+      u.timer -= dt; if (u.timer > 0) return;
+      b.working = false; u.job = 'rest'; u.timer = def.restTime; b.status = job.text.rest;
+      st.res[def.produces]++; st.stats[def.produces]++; b.produced++; if (def.localStock) b.stock++;
+      floatText(b, `+1 ${G.RESOURCES[def.produces].name}`, '#ffd48a'); G.sfx('coin');
+    }
+    function fetch(u, src) {
+      u.src = null;
+      if (alive(src)) src.reservedOut = Math.max(0, src.reservedOut - 1);
+      const got = alive(src) && src.stock > 0;
+      if (got) { src.stock--; st.res[def.input]--; u.carry = def.input; b.status = job.text.back; }
+      enter(u, b, () => {
+        u.carry = null;
+        if (got) { u.job = 'work'; u.timer = def.workTime * hungerF(u); b.working = true; b.status = job.text.work + (hungry(u) ? ' (hungrig)' : ''); }
+        else { u.job = 'rest'; u.timer = 1; b.status = `Kein ${inName} abgeholt`; }
+      }) || (u.job = 'rest');
+      if (!got) b.status = `Kein ${inName} abgeholt`;
+    }
+  }
+
+  // ---------- Essen & Bevölkerung ----------
+  const hungry = u => u.food <= 0;
+  const hungerF = u => (hungry(u) ? CFG.HUNGRY_FACTOR : 1);
+  G.isHungry = hungry;
+  function eat(u) {
+    if (u.food > 0) return;
+    if (st.res.bread > 0) {
+      st.res.bread--; st.stats.eaten++; u.food = CFG.MEAL_INTERVAL; u.warned = false;
+      floatText(u.home, 'isst Brot', '#f0d0a0');
+    } else if (!u.warned) { u.warned = true; floatText(u.home, 'Hunger!', '#ff9a7a'); }
+  }
+  function updatePopulation(dt) {
+    st.birthT += dt; if (st.birthT < CFG.BIRTH_INTERVAL) return;
+    st.birthT = 0;
+    const workers = st.units.filter(u => u.home).length, pop = G.population();
+    if (pop < CFG.MAX_POP && st.res.bread >= G.birthNeed(workers)) {
+      st.res.bread -= CFG.BIRTH_BREAD; st.residents++; st.stats.born++;
+      floatText(st.hq, 'Neuer Bewohner!', '#bfe7a0'); G.sfx('done');
+    }
+  }
+  G.population = () => st.residents + st.builders + st.units.length;
+  G.birthNeed = workers => Math.ceil((workers ?? st.units.filter(u => u.home).length) / 2) + CFG.BIRTH_BREAD;
+
+  // ---------- Abreißen ----------
+  function sendHome(u) {
+    if (u.target) { (u.target.n || u.target).reserved = false; u.target = null; }
+    if (u.src && alive(u.src)) u.src.reservedOut = Math.max(0, u.src.reservedOut - 1);
+    const wasBuilder = u.kind === 'builder';
+    u.src = null; u.site = null; u.home = null; u.job = null; u.carry = null; u.action = 'walk'; u.path = []; u.onArrive = null;
+    if (!wasBuilder) u.kind = 'resident';
+    const back = () => { removeUnit(u); if (wasBuilder) st.builders++; else st.residents++; };
+    if (!enter(u, st.hq, back)) back();
+  }
+  G.demolishBuilding = function (b) {
+    if (!b || b.type === 'hq' || !alive(b)) return false;
+    const def = G.BUILDINGS[b.type], k = b.state === 'site' ? 1 : CFG.REFUND;
+    for (const [r, v] of Object.entries(def.cost || {})) st.res[r] += Math.floor(v * k);
+    if (b.stock && def.produces) st.res[def.produces] = Math.max(0, st.res[def.produces] - b.stock);
+    for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) W.buildingAt[W.idx(b.x + i, b.y + j)] = -1;
+    st.buildings.splice(st.buildings.indexOf(b), 1);
+    for (const [i, n] of W.nature) if (n.kind === 'field' && n.owner === b.id) W.nature.delete(i);
+    if (b.builder && st.units.includes(b.builder)) sendHome(b.builder);
+    if (b.worker && st.units.includes(b.worker)) {
+      const u = b.worker; if (u.hidden) { const [dx, dy] = doorPoint(b); u.x = dx; u.y = dy; u.hidden = false; }
+      sendHome(u);
+    }
+    if (st.selected === b) st.selected = null;
+    dust(b, 24); G.sfx('fall');
+    return true;
+  };
+  G.demolishRoad = function (x, y) {
+    if (!W.isRoad(x, y)) return false;
+    W.road[W.idx(x, y)] = 0; W.terrainDirty = true; dustAt(x + 0.5, y + 0.5, 6); G.sfx('dig');
+    return true;
+  };
+
   // ---------- Natur ----------
   function updateNature(dt) {
     for (const [i, n] of W.nature) {
       if (n.shake > 0) n.shake -= dt;
+      if (n.kind === 'field') {
+        n.t += dt;
+        if (n.state === 'sown' && n.t > CFG.FIELD_SOWN_TIME) { n.state = 'growing'; n.t = 0; }
+        else if (n.state === 'growing' && n.t > CFG.FIELD_GROW_TIME) { n.state = 'ripe'; n.t = 0; }
+        continue;
+      }
       if (n.kind !== 'tree') continue;
       n.t = (n.t || 0) + dt;
       if (n.state === 'falling' && n.t > 0.9) { n.state = 'stump'; n.t = 0; leaves(n); }
@@ -335,10 +469,15 @@
     for (const u of st.units.slice()) {
       moveUnit(u, dt);
       if (u.kind === 'builder') updateBuilder(u, dt);
-      else if (u.home && JOBS[u.kind]) updateWorker(u, dt);
+      else if (u.home && JOBS[u.kind]) {
+        u.food -= dt;
+        if (JOBS[u.kind].processor) updateProcessor(u, dt); else updateWorker(u, dt);
+      }
       if (!u.path.length) u.anim += dt;
     }
+    for (const b of st.buildings) if (b.type === 'mill' && b.state === 'done') b.angle += dt * (b.working ? 2.6 : 0.3);
     updateNature(dt);
+    updatePopulation(dt);
     for (const p of st.particles) { p.life -= dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
     st.particles = st.particles.filter(p => p.life > 0);
     for (const f of st.floaters) { f.life -= dt; f.y -= 14 * dt; }

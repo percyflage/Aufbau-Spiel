@@ -23,6 +23,7 @@ Zum Testen geht es schneller mit `?speed=5` (z. B. `http://localhost:8000/?speed
 | Gebäude wählen  | antippen                  | anklicken                    |
 | Bauen           | „Bauen“ → Gebäude → Feld antippen → ✓ | Feld anklicken (platziert direkt), Esc bricht ab |
 | Straße bauen    | „Bauen“ → Straße → Start antippen → Ziel antippen → ✓ | Start und Ziel anklicken → ✓ |
+| Abreißen        | Abriss-Knopf neben „Bauen“ → Gebäude/Straße antippen → ✓, oder im Infofenster „Abreißen“ (2× tippen) | genauso |
 
 ## Spielablauf
 
@@ -35,9 +36,17 @@ Jedes Gebäude wird von einem Handwerker gebaut (Fundament → Gerüst → Haus)
 | Försterhaus      | 4 Holz          | Förster    | pflanzt Setzlinge, die zu Bäumen heranwachsen |
 | Steinbruch       | 5 Holz          | Steinmetz  | schlägt Stein aus Felsen (große Felsen: 8 Stein) |
 | Fischerhütte     | 4 Holz, 1 Stein | Fischer    | angelt am Ufer → Fisch |
+| Getreidefarm     | 4 Holz, 1 Stein | Bauer      | legt bis zu 6 Weizenfelder rund um die Farm an, sät und erntet → Weizen |
+| Windmühle (2×2)  | 8 Holz, 4 Stein | Müller     | holt Weizen von der Farm, mahlt Mehl |
+| Bäckerei         | 5 Holz, 3 Stein | Bäcker     | holt Mehl von der Windmühle, backt Brot |
 | Straße           | kostenlos       | –          | Figuren laufen darauf 1,8× so schnell |
 
-10 Aufgaben führen durch das Spiel.
+**Brot & Bevölkerung:** Jeder Arbeiter isst alle 150 s ein Brot. Ohne Brot ist er hungrig und arbeitet 1,6× langsamer.
+Liegt genug Brot im Lager (halb so viel wie Arbeiter + 3), kommt alle 20 s ein neuer Bewohner ins Hauptquartier (max. 40).
+
+**Abriss:** Baustellen geben die vollen Kosten zurück, fertige Gebäude die Hälfte. Der Arbeiter kehrt als freier Bewohner ins Hauptquartier zurück, die Felder einer Farm verschwinden.
+
+15 Aufgaben führen durch das Spiel.
 
 ## Aufbau des Codes
 
@@ -61,4 +70,4 @@ Alle Grafiken und Sounds werden beim Start im Code erzeugt. Es gibt keine extern
 - Neuer Rohstoff: Eintrag in `G.RESOURCES` und ein Icon in `S.icons`.
 - Neue Aufgabe: Eintrag in `G.QUESTS`.
 - Neuer Beruf: Eintrag in `G.JOBS` (`entities.js`) mit `find`, `hit`, `finish`.
-- Ideen: Träger und Lager, Straßen abreißen, Nahrung (Fisch) verbrauchen, Speichern, Erkundung, Militär.
+- Ideen: Träger und Lager, Fisch als Nahrung, Speichern, Erkundung, Militär.

@@ -33,7 +33,7 @@
   .x { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; font-size: 22px; background: var(--wood-d); border: 0; border-radius: 6px; }
 
   #top { position: fixed; top: calc(8px + var(--safe-t)); left: 8px; right: 8px; display: flex; gap: 8px; align-items: flex-start; pointer-events: none; }
-  #res { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+  #res { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; min-width: 0; }
   .pill { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; font-size: 20px; }
   .pill b { min-width: 1.4em; }
   #sound { margin-left: auto; width: 48px; height: 48px; pointer-events: auto; display: grid; place-items: center; }
@@ -47,7 +47,8 @@
   @media (max-width: 600px) {
     #quest { font-size: 15px; width: min(260px, calc(100vw - 16px)); }
     #questHead { padding: 4px 8px; } #questBody { padding: 6px 8px 8px; }
-    #res { flex-wrap: nowrap; gap: 4px; } #top { gap: 4px; }
+    #res { flex-wrap: nowrap; gap: 4px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; flex: 1; } #res::-webkit-scrollbar { display: none; }
+    .pill { flex: none; } #top { gap: 4px; }
     .pill { font-size: 15px; gap: 3px; padding: 3px 6px 3px 4px; } .pill b { min-width: 1.1em; }
     img.ico { width: 16px; height: 16px; } #sound { width: 40px; height: 40px; }
     #quest { top: calc(54px + var(--safe-t)); }
@@ -61,6 +62,10 @@
 
   #bottom { position: fixed; left: 0; right: 0; bottom: calc(12px + var(--safe-b)); display: flex; justify-content: center; pointer-events: none; }
   #bottom > * { pointer-events: auto; }
+  #mainBtns { display: flex; gap: 10px; }
+  #demolishBtn { display: flex; align-items: center; justify-content: center; min-height: 60px; padding: 8px 14px; background: #7a3a2a; }
+  .btn.danger { background: var(--red); }
+  #info .btn.danger { margin-top: 10px; min-height: 46px; font-size: 18px; width: 100%; }
   #buildBtn { display: flex; align-items: center; gap: 10px; min-width: 160px; justify-content: center; font-size: 24px; min-height: 60px; }
   #zoom { position: fixed; right: 8px; bottom: calc(90px + var(--safe-b)); display: flex; flex-direction: column; gap: 8px; }
   #zoom .btn { width: 52px; padding: 0; font-size: 26px; }
@@ -100,7 +105,7 @@
 <div id="zoom"><button class="btn" id="zoomIn" title="Hineinzoomen">+</button><button class="btn" id="zoomOut" title="Herauszoomen">−</button></div>
 
 <div id="bottom">
-  <button id="buildBtn" class="btn"></button>
+  <div id="mainBtns"><button id="buildBtn" class="btn"></button><button id="demolishBtn" class="btn" title="Abreißen"></button></div>
   <div id="placeBar" class="hidden" style="display:flex">
     <div id="placeHint" class="panel"></div>
     <div class="row2"><button id="placeCancel" class="btn no">✕ Abbrechen</button><button id="placeOk" class="btn ok">✓ Bauen</button></div>

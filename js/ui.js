@@ -52,6 +52,38 @@
     cards.appendChild(r);
   }
 
+  // ---------- Abreißen ----------
+  $('demolishBtn').innerHTML = icon('demolish', 'ico big');
+  $('demolishBtn').onclick = () => { G.unlockAudio(); G.sfx('click'); closeInfo(); show(menu, false); startDemolish(); };
+  function startDemolish() {
+    ui.demolish = { target: null }; st.selected = null;
+    show($('mainBtns'), false); show(placeBar, true);
+    $('placeOk').textContent = '✓ Abreißen'; $('placeOk').disabled = true;
+    hint.textContent = 'Tippe auf ein Gebäude oder ein Straßenstück. Fertige Gebäude geben die Hälfte der Baukosten zurück.';
+  }
+  function demolishTap(x, y) {
+    const d = ui.demolish, id = W.inside(x, y) ? W.buildingAt[W.idx(x, y)] : -1, b = st.buildings.find(o => o.id === id);
+    if (b && b.type !== 'hq') {
+      d.target = { b, x: b.x, y: b.y, size: b.size };
+      const def = G.BUILDINGS[b.type], k = b.state === 'site' ? 1 : G.CFG.REFUND;
+      const back = Object.entries(def.cost).map(([r, v]) => Math.floor(v * k) ? `${Math.floor(v * k)} ${G.RESOURCES[r].name}` : '').filter(Boolean).join(', ');
+      hint.textContent = `${def.name} abreißen?${back ? ' Du bekommst ' + back + ' zurück.' : ''}`;
+      G.sfx('click');
+    } else if (W.isRoad(x, y)) {
+      d.target = { road: true, x, y, size: 1 }; hint.textContent = 'Dieses Straßenstück abreißen?'; G.sfx('click');
+    } else {
+      d.target = null; G.sfx('error');
+      hint.textContent = b ? 'Das Hauptquartier kann nicht abgerissen werden.' : 'Hier ist nichts zum Abreißen. Tippe auf ein Gebäude oder eine Straße.';
+    }
+    $('placeOk').disabled = !d.target;
+  }
+  function confirmDemolish() {
+    const t = ui.demolish && ui.demolish.target; if (!t) return;
+    if (t.road) G.demolishRoad(t.x, t.y); else G.demolishBuilding(t.b);
+    ui.demolish.target = null; $('placeOk').disabled = true;
+    hint.textContent = 'Abgerissen. Tippe auf das Nächste oder ✕ zum Beenden.';
+  }
+
   // ---------- Platzieren ----------
   const placeBar = $('placeBar'), hint = $('placeHint');
   function startPlacing(type) {
@@ -59,7 +91,7 @@
     const [vw, vh] = G.viewSize(), [wx, wy] = G.screenToWorld(vw / 2, vh / 2);
     setPlace(...W.toTile(wx, wy));
     st.selected = null;
-    show($('buildBtn'), false); show(placeBar, true);
+    show($('mainBtns'), false); show(placeBar, true); $('placeOk').textContent = '✓ Bauen';
     hint.textContent = 'Tippe auf ein freies Grasfeld. Der gestrichelte Kreis zeigt die Reichweite.';
   }
   function setPlace(x, y) {
@@ -72,13 +104,13 @@
     if (!b) { G.sfx('error'); hint.textContent = 'Hier kann nicht gebaut werden.'; return; }
     ui.cancelPlacing(); st.selected = b; openInfo(b);
   }
-  ui.cancelPlacing = () => { ui.placing = null; ui.road = null; show(placeBar, false); show($('buildBtn'), true); };
-  $('placeOk').onclick = () => (ui.road ? confirmRoad() : confirmPlace());
+  ui.cancelPlacing = () => { ui.placing = null; ui.road = null; ui.demolish = null; show(placeBar, false); show($('mainBtns'), true); };
+  $('placeOk').onclick = () => (ui.demolish ? confirmDemolish() : ui.road ? confirmRoad() : confirmPlace());
 
   // ---------- Straßen bauen ----------
   function startRoad() {
     ui.road = { start: null, path: null, bad: null }; st.selected = null;
-    show($('buildBtn'), false); show(placeBar, true); $('placeOk').disabled = true;
+    show($('mainBtns'), false); show(placeBar, true); $('placeOk').disabled = true; $('placeOk').textContent = '✓ Bauen';
     hint.textContent = 'Tippe auf den Startpunkt der Straße.';
   }
   function roadTap(x, y) {
@@ -112,6 +144,7 @@
   ui.tap = (sx, sy, type) => {
     const [tx, ty] = W.toTile(...G.screenToWorld(sx, sy));
     if (ui.road) { roadTap(tx, ty); return; }
+    if (ui.demolish) { demolishTap(tx, ty); return; }
     if (ui.placing) {
       setPlace(tx, ty);
       if (type === 'mouse' && ui.placing.valid) confirmPlace();
@@ -136,7 +169,9 @@
       h += `<small>Herz deiner Siedlung. Hier wohnen Bewohner und Handwerker.</small></div></div>
         <div class="row">${icon('resident')} Freie Bewohner: <b>${st.residents}</b></div>
         <div class="row">${icon('builder')} Freie Handwerker: <b>${st.builders}</b></div>
-        <div class="row">${Object.keys(G.RESOURCES).map(k => `${icon(k)} ${G.RESOURCES[k].name}: <b>${st.res[k]}</b>`).join(' &nbsp; ')}</div>`;
+        <div class="row">${icon('resident')} Bevölkerung: <b>${G.population()} / ${G.CFG.MAX_POP}</b></div>
+        <div class="row">${icon('bread')} Brot: <b>${st.res.bread}</b> – neuer Bewohner ab <b>${G.birthNeed()}</b> Brot</div>
+        <div class="row" style="flex-wrap:wrap">${Object.keys(G.RESOURCES).map(k => `${icon(k)} ${G.RESOURCES[k].name}: <b>${st.res[k]}</b>`).join(' &nbsp; ')}</div>`;
     } else {
       h += `<small>${b.status || ''}</small></div></div>`;
       if (b.state === 'site') h += `<div class="bar"><i style="width:${Math.round(b.progress * 100)}%"></i></div><div class="row">Baufortschritt: <b>${Math.round(b.progress * 100)}%</b></div>`;
@@ -144,9 +179,24 @@
         h += `<div class="row">${icon('resident')} Arbeiter: <b>${b.workerHome ? def.jobName : b.worker ? 'zieht ein…' : 'keiner'}</b></div>`;
         h += def.produces ? `<div class="row">${icon(def.produces)} Geliefert: <b>${b.produced} ${G.RESOURCES[def.produces].name}</b></div>`
           : `<div class="row">${icon('forester')} Gepflanzte Bäume: <b>${b.produced}</b></div>`;
+        if (b.type === 'farm') h += `<div class="row">${icon('wheat')} Felder: <b>${[...W.nature.values()].filter(n => n.kind === 'field' && n.owner === b.id).length} / ${def.maxFields}</b></div>`;
+        if (def.localStock) h += `<div class="row">${icon(def.produces)} Im Lager: <b>${b.stock}</b> (zum Abholen)</div>`;
+        if (b.workerHome && b.worker) {
+          const u = b.worker, t = Math.max(0, Math.ceil(u.food));
+          h += `<div class="row">${icon('bread')} ${G.isHungry(u) ? '<b style="color:#ff9a7a">Hungrig</b> – arbeitet langsamer' : `Satt (noch ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')})`}</div>`;
+        }
       }
     }
-    if (info._h !== h) { $('infoBody').innerHTML = h; info._h = h; }
+    if (b.type !== 'hq') h += `<button class="btn danger" id="infoDemolish">${info._confirm === b.id ? 'Sicher? Nochmal tippen' : 'Abreißen'}</button>`;
+    if (info._h !== h) {
+      $('infoBody').innerHTML = h; info._h = h;
+      const btn = $('infoDemolish');
+      if (btn) btn.onclick = () => {
+        if (info._confirm === b.id) { info._confirm = null; G.demolishBuilding(b); closeInfo(); return; }
+        info._confirm = b.id; G.sfx('click'); updateInfo();
+        setTimeout(() => { if (info._confirm === b.id) { info._confirm = null; updateInfo(); } }, 3000);
+      };
+    }
   }
 
   // ---------- Aufgaben ----------

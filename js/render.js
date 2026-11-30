@@ -52,6 +52,7 @@
     const [wx, wy] = W.toWorld(n.x + 0.5, n.y + 0.5);
     if (n.kind === 'rock') return spr(n.amount > 3 ? S.bigRocks[n.v] : S.rocks[n.v], wx, wy);
     if (n.kind === 'bush') return spr(S.bush, wx, wy);
+    if (n.kind === 'field') { const [tx, ty] = W.tileTop(n.x, n.y); return ctx.drawImage(S.field[n.state], tx - 16, ty - 8); }
     if (n.state === 'stump') return spr(S.stump, wx, wy);
     if (n.state === 'sapling') return spr(S.sapling, wx, wy);
     if (n.state === 'young') return spr(S.young[n.v < 3 ? 1 : 0], wx, wy);
@@ -73,10 +74,11 @@
     if (b.state === 'done') {
       spr(S.buildings[b.type], tx, ty);
       if (b.type === 'hq') drawFlag(tx + S.flagTop[0], ty + S.flagTop[1]);
+      if (b.type === 'mill') drawBlades(tx + S.millHub[0], ty + S.millHub[1], b.angle);
       if (b.type !== 'hq' && b.workerHome && b.worker && b.worker.hidden) drawSmoke(b, tx, ty);
       return;
     }
-    const st2 = S.sites.small, p = b.progress;
+    const st2 = S.sites[b.size], p = b.progress;
     if (p < 0.3) spr(st2[0], tx, ty);
     else {
       spr(st2[1], tx, ty);
@@ -98,6 +100,23 @@
       const off = Math.round(Math.sin(st.time * 6 - i * 0.7) * (i / 9) * 1.6);
       for (let j = 0; j < 5; j++) { ctx.fillStyle = j === 2 ? cols[1] : cols[0]; ctx.fillRect(Math.round(x) + 1 + i, Math.round(y) + j + off, 1, 1); }
     }
+  }
+  // Windmühlenflügel: drehen sich in der Ebene der Vorderwand
+  function drawBlades(hx, hy, ang) {
+    const U = [0.894, 0.447], V = [0, -1];
+    for (let k = 0; k < 4; k++) {
+      const a = ang + k * Math.PI / 2, d = [Math.cos(a) * U[0] + Math.sin(a) * V[0], Math.cos(a) * U[1] + Math.sin(a) * V[1]];
+      const q = [Math.cos(a + Math.PI / 2) * U[0] + Math.sin(a + Math.PI / 2) * V[0], Math.cos(a + Math.PI / 2) * U[1] + Math.sin(a + Math.PI / 2) * V[1]];
+      for (let t = 2; t <= 30; t += 0.5) {
+        ctx.fillStyle = '#4a2d17'; ctx.fillRect(Math.round(hx + d[0] * t), Math.round(hy + d[1] * t), 1, 1);
+        if (t < 7) continue;
+        for (let w = 1; w <= 6; w += 0.5) {
+          ctx.fillStyle = (w > 5.5 || t > 29.5 || Math.round(t) % 6 === 0) ? '#6e4524' : (Math.round(w) % 3 === 0 ? '#d8ccb0' : '#efe6d0');
+          ctx.fillRect(Math.round(hx + d[0] * t + q[0] * w), Math.round(hy + d[1] * t + q[1] * w), 1, 1);
+        }
+      }
+    }
+    ctx.fillStyle = '#2a1a0c'; ctx.fillRect(Math.round(hx) - 1, Math.round(hy) - 1, 3, 3);
   }
   function drawSmoke(b, tx, ty) {
     for (let i = 0; i < 3; i++) {
@@ -128,6 +147,7 @@
 
   const selDia = { 1: S.diamond('#ffe066', 1), 2: S.diamond('#ffe066', 2) };
   const okDia = S.diamond('#7dff7a', 1), badDia = S.diamond('#ff5a5a', 1);
+  const okDias = { 1: okDia, 2: S.diamond('#7dff7a', 2) }, badDias = { 1: badDia, 2: S.diamond('#ff5a5a', 2) };
 
   G.render = function () {
     if (W.terrainDirty) W.buildTerrain();
@@ -160,12 +180,18 @@
       if (rd.start) { const [tx, ty] = W.tileTop(...rd.start); ctx.drawImage(selDia[1], tx - 16, ty); }
       if (rd.bad) { const [tx, ty] = W.tileTop(...rd.bad); ctx.drawImage(badDia, tx - 16, ty); }
     }
+    const dm = G.ui && G.ui.demolish;
+    if (dm && dm.target) { // Abriss-Markierung
+      const t = dm.target, [tx, ty] = W.tileTop(t.x, t.y), dd = badDias[t.size || 1];
+      ctx.drawImage(dd, Math.round(tx - dd.width / 2), Math.round(ty));
+    }
     const pl = G.ui && G.ui.placing;
     if (pl && pl.x != null) {
       const [tx, ty] = W.tileTop(pl.x, pl.y);
-      ctx.drawImage(pl.valid ? okDia : badDia, Math.round(tx - 16), Math.round(ty));
+      const sz = G.BUILDINGS[pl.type].size, dd = (pl.valid ? okDias : badDias)[sz];
+      ctx.drawImage(dd, Math.round(tx - dd.width / 2), Math.round(ty));
       const def = G.BUILDINGS[pl.type];
-      if (def.workRadius) radiusEllipse(pl.x + 0.5, pl.y + 0.5, def.workRadius, 'rgba(160,255,150,0.8)');
+      if (def.workRadius) radiusEllipse(pl.x + sz / 2, pl.y + sz / 2, def.workRadius, 'rgba(160,255,150,0.8)');
     }
 
     // Objekte nach Tiefe sortieren

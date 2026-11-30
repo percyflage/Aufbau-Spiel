@@ -409,31 +409,114 @@
     return { c: p.canvas(), ax: ox, ay: oy };
   }
 
-  // Baustellen-Stufen der Hütte
-  function siteFoundation() {
-    const ox = 20, oy = 32, P = iso(ox, oy), p = new Pix(40, 50);
-    p.poly([P(0.15, 0.15, 3), P(0.85, 0.15, 3), P(0.85, 0.85, 3), P(0.15, 0.85, 3)], (x, y) => ((x + y * 2) % 7 === 0 ? '#8d8a86' : '#a9a49e'));
-    faceV(p, ox, oy, 0.85, 0.15, 0.85, 0, 3, (u, h) => ((u * 16) % 5 < 1 ? '#5f5a56' : '#827c77'));
-    faceU(p, ox, oy, 0.85, 0.15, 0.85, 0, 3, (v, h) => ((v * 16) % 5 < 1 ? '#4c4844' : '#6b6661'));
-    // Bretterstapel
-    for (let i = 0; i < 3; i++) { const [x, y] = P(0.95, 0.3, i * 2); p.line(x - 6, y - 3, x + 2, y + 1, i & 1 ? '#c08850' : '#a06c3c'); p.line(x - 6, y - 2, x + 2, y + 2, '#7a4d2a'); }
+  // Baustellen in Größe s (1 oder 2 Kacheln)
+  function siteFoundation(s) {
+    const ox = 18 * s + 2, oy = 32 + (s - 1) * 24, P = iso(ox, oy), p = new Pix(36 * s + 4, oy + 16 * s + 2), a = 0.15, b = s - 0.15;
+    p.poly([P(a, a, 3), P(b, a, 3), P(b, b, 3), P(a, b, 3)], (x, y) => ((x + y * 2) % 7 === 0 ? '#8d8a86' : '#a9a49e'));
+    faceV(p, ox, oy, b, a, b, 0, 3, (u, h) => ((u * 16) % 5 < 1 ? '#5f5a56' : '#827c77'));
+    faceU(p, ox, oy, b, a, b, 0, 3, (v, h) => ((v * 16) % 5 < 1 ? '#4c4844' : '#6b6661'));
+    for (let i = 0; i < 3; i++) { const [x, y] = P(s - 0.05, 0.3 * s, i * 2); p.line(x - 6, y - 3, x + 2, y + 1, i & 1 ? '#c08850' : '#a06c3c'); p.line(x - 6, y - 2, x + 2, y + 2, '#7a4d2a'); }
     p.outline('#21150c');
-    return { c: p.canvas(), ax: ox, ay: oy, p };
+    return { c: p.canvas(), ax: ox, ay: oy, p, ox, oy, s };
   }
-  function siteFrame() {
-    const base = siteFoundation(), p = base.p, ox = 20, oy = 32, P = iso(ox, oy);
-    const post = (u, v) => { const a = P(u, v, 3), b = P(u, v, 14); p.line(a[0], a[1], b[0], b[1], '#8e5f34'); p.line(a[0] + 1, a[1], b[0] + 1, b[1], '#6e4524'); };
-    const beam = (a, b) => { const A = P(...a), B = P(...b); p.line(A[0], A[1], B[0], B[1], '#a06c3c'); };
-    post(0.2, 0.2); post(0.8, 0.2); post(0.2, 0.8); post(0.8, 0.8);
-    beam([0.2, 0.2, 14], [0.8, 0.2, 14]); beam([0.2, 0.8, 14], [0.8, 0.8, 14]);
-    beam([0.2, 0.2, 14], [0.2, 0.8, 14]); beam([0.8, 0.2, 14], [0.8, 0.8, 14]);
-    for (const u of [0.2, 0.5, 0.8]) { beam([u, 0.2, 14], [u, 0.5, 24]); beam([u, 0.8, 14], [u, 0.5, 24]); }
-    beam([0.2, 0.5, 24], [0.8, 0.5, 24]);
+  function siteFrame(s) {
+    const base = siteFoundation(s), p = base.p, P = iso(base.ox, base.oy), a = 0.2, b = s - 0.2, m = s / 2, h1 = 14 * s, h2 = 24 * s;
+    const post = (u, v) => { const A = P(u, v, 3), B = P(u, v, h1); p.line(A[0], A[1], B[0], B[1], '#8e5f34'); p.line(A[0] + 1, A[1], B[0] + 1, B[1], '#6e4524'); };
+    const beam = (A, B) => { A = P(...A); B = P(...B); p.line(A[0], A[1], B[0], B[1], '#a06c3c'); };
+    post(a, a); post(b, a); post(a, b); post(b, b);
+    beam([a, a, h1], [b, a, h1]); beam([a, b, h1], [b, b, h1]); beam([a, a, h1], [a, b, h1]); beam([b, a, h1], [b, b, h1]);
+    for (const u of [a, m, b]) { beam([u, a, h1], [u, m, h2]); beam([u, b, h1], [u, m, h2]); }
+    beam([a, m, h2], [b, m, h2]);
+    if (s > 1) beam([a, b, h1 / 2], [b, b, h1 / 2]);
+    return { c: p.canvas(), ax: base.ox, ay: base.oy };
+  }
+
+  const farmHut = () => hut({
+    roof: ['#a0522d', '#b8683f', '#8e4725', '#6e3519', '#7a3d1e', '#552812'], wall: PLANKS,
+    extras(p, P) {
+      for (const [vv, hh] of [[0.35, 0], [0.62, 0], [0.48, 4]]) { // Heuballen
+        const [x, y] = P(1.0, vv, hh); p.rect(x - 3, y - 4, 6, 4, '#e0c060'); p.rect(x - 3, y - 4, 6, 1, '#f0d880'); p.line(x - 3, y - 2, x + 2, y - 2, '#b8963a');
+      }
+      const [sx, sy] = P(0.85, 0.98, 0); // Sense
+      p.line(sx, sy, sx + 2, sy - 11, '#7a4d2a'); p.line(sx + 2, sy - 11, sx - 3, sy - 12, '#c9ced6');
+    },
+  });
+  const bakeryHut = () => hut({
+    roof: ['#b8432f', '#d0574a', '#a3382a', '#7e2a1e', '#94352a', '#6d241a'], stone: true,
+    extras(p, P) {
+      const [ox2, oy2] = P(1.0, 0.5, 0); // Backofen-Kuppel
+      for (let y = -7; y <= 0; y++) for (let x = -5; x <= 5; x++) if (x * x / 25 + y * y / 49 <= 1) p.set(ox2 + x, oy2 + y, (x + y) % 3 === 0 ? '#8d6e5a' : '#b08a70');
+      p.rect(ox2 - 2, oy2 - 3, 4, 3, '#2a1a10'); p.set(ox2 - 1, oy2 - 1, '#f08030'); p.set(ox2, oy2 - 1, '#ffb040');
+      const [bx, by] = P(0.75, 0.98, 0); // Brot-Schild
+      p.line(bx, by, bx, by - 10, '#5a3a1e'); p.rect(bx - 3, by - 12, 6, 4, '#d9a05a'); p.rect(bx - 2, by - 11, 4, 2, '#a86a2a');
+    },
+  });
+
+  // Windmühle (2x2). Die Flügel werden im Renderer animiert.
+  function mill() {
+    const W = 76, H = 112, ox = 38, oy = 78, P = iso(ox, oy), p = new Pix(W, H), a = 0.45, b = 1.55, top = 48;
+    const shade = (x, lit) => {
+      const t = (x - (ox - 18)) / 36 + (bayer(x, 0) - 0.5) * 0.15;
+      return lit ? (t < 0.25 ? '#f4ecda' : t < 0.5 ? '#e6dcc6' : '#d6caae') : (t < 0.75 ? '#bfb398' : '#a89c80');
+    };
+    const wall = (t, h, lit, x) => {
+      if (h < 9) { const row = Math.floor(h / 3), off = (row & 1) * 3; return (h % 3 < 0.9 || ((t * 16 + off) % 6) < 0.9) ? (lit ? '#6f6a66' : '#4f4b48') : (lit ? '#9d978f' : '#726c67'); }
+      return null;
+    };
+    faceV(p, ox, oy, b, a, b, 0, top, (u, h) => {
+      if (u > 0.85 && u < 1.15 && h < 12) return (u < 0.88 || u > 1.12 || h > 11) ? '#3a2412' : '#5a3a1e';
+      if (Math.abs(u - 0.75) < 0.07 && h > 24 && h < 30) return '#2c3a58';
+      if (Math.abs(u - 1.0) < 0.07 && h > 34 && h < 40) return '#2c3a58';
+      return wall(u, h, true) || shade(ox + (u - b) * 16, true);
+    });
+    faceU(p, ox, oy, b, a, b, 0, top, (v, h) => {
+      if (Math.abs(v - 1.0) < 0.07 && h > 22 && h < 28) return '#24304a';
+      return wall(v, h, false) || ((Math.floor(h) % 6 === 0) ? '#a39780' : '#b4a88c');
+    });
+    // Kegeldach
+    const L = P(a - 0.1, b + 0.1, top), B = P(b + 0.1, b + 0.1, top), Rr = P(b + 0.1, a - 0.1, top), A = P(1, 1, top + 30);
+    p.poly([L, B, Rr, A], (x, y) => {
+      const t = (x - L[0]) / (Rr[0] - L[0]) + (bayer(x, y) - 0.5) * 0.2, row = Math.floor((y - x * 0.15) / 3) & 1;
+      const pal = row ? ['#8a5a32', '#7a4d2a', '#5e3a1f', '#4a2d17'] : ['#9a6a3a', '#8a5a32', '#6e4524', '#563419'];
+      return pal[Math.max(0, Math.min(3, Math.floor(t * 4)))];
+    });
+    p.line(L[0], L[1], B[0], B[1], '#3a2412'); p.line(B[0], B[1], Rr[0], Rr[1], '#3a2412');
+    const hub = P(1.0, b + 0.12, top + 4);
+    p.rect(Math.round(hub[0]) - 2, Math.round(hub[1]) - 2, 4, 4, '#4a2d17');
+    p.outline('#1c120b');
+    S.millHub = [hub[0] - ox, hub[1] - oy];
     return { c: p.canvas(), ax: ox, ay: oy };
   }
 
-  S.buildings = { hq: hq(), lumberjack: lumberHut(), forester: foresterHut(), quarry: quarryHut(), fisher: fisherHut() };
-  S.sites = { small: [siteFoundation(), siteFrame()] };
+  S.buildings = { hq: hq(), lumberjack: lumberHut(), forester: foresterHut(), quarry: quarryHut(), fisher: fisherHut(),
+    farm: farmHut(), mill: mill(), bakery: bakeryHut() };
+  S.sites = { 1: [siteFoundation(1), siteFrame(1)], 2: [siteFoundation(2), siteFrame(2)] };
+
+  // ---------- Weizenfelder ----------
+  function field(stage) {
+    const p = new Pix(32, 24);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) {
+      if (!diamondIn(x, y)) continue;
+      const a = (x + 0.5 - 16) / 16, b = (y + 0.5) / 8, v = (b - a) / 2;
+      const furrow = Math.floor(v * 10) % 2 === 0;
+      p.set(x, y + 8, furrow ? '#6e4a2a' : (R() < 0.2 ? '#9a6a40' : '#86592f'));
+    }
+    if (stage !== 'sown') {
+      for (let gy = 0; gy < 16; gy += 2) for (let gx = (gy % 4) / 2; gx < 32; gx += 3) {
+        if (!diamondIn(gx, gy) || Math.abs(gx + 0.5 - 16) / 16 + Math.abs(gy + 0.5 - 8) / 8 > 0.85) continue;
+        const x = gx, y = gy + 8;
+        if (stage === 'growing') { p.set(x, y, '#6cb047'); p.set(x, y - 1, '#86c45a'); }
+        else if (stage === 'stubble') p.set(x, y, '#c8a850');
+        else { // reif
+          const h = 4 + ((gx * 7 + gy) % 3);
+          for (let k = 0; k < h; k++) p.set(x, y - k, k > h - 3 ? '#f0d070' : '#d8b048');
+          p.set(x + 1, y - h + 1, '#e8c060');
+        }
+      }
+    }
+    return p.canvas();
+  }
+  S.field = { sown: field('sown'), growing: field('growing'), ripe: field('ripe'), stubble: field('stubble') };
 
   // ---------- Figuren ----------
   const BODY_A = [
@@ -449,6 +532,9 @@
     forester:    { H: '#2f6e2b', T: '#8a6a3a', D: '#6a502a', P: '#3f5a2a' },
     stonecutter: { H: '#7a828c', T: '#8e5f34', D: '#6e4726', P: '#4a4644' },
     fisher:      { H: '#e8c840', T: '#d8b83a', D: '#b09430', P: '#34506e' },
+    farmer:      { H: '#e0c060', T: '#b04a3a', D: '#8a3a2e', P: '#4a5a8a' },
+    miller:      { H: '#e8e4dc', T: '#d8d2c4', D: '#b8b0a0', P: '#6a5a4a' },
+    baker:       { H: '#f4f4f0', T: '#f0ece2', D: '#cfc8b8', P: '#4a4644' },
   };
   const PAL0 = { S: '#f0c090', E: '#1a1a1a', B: '#3a2a1a', F: '#2a1d12' };
   const TOOLS = {
@@ -460,6 +546,10 @@
     pickDown: p => { p.line(11, 11, 15, 12, '#7a4d2a'); p.line(15, 9, 15, 15, '#9aa0a8'); },
     shovelUp: p => { p.line(10, 11, 12, 3, '#7a4d2a'); p.rect(11, 0, 3, 3, '#9aa0a8'); },
     shovelDown: p => { p.line(10, 9, 13, 14, '#7a4d2a'); p.rect(13, 14, 3, 3, '#9aa0a8'); },
+    scytheUp: p => { p.line(10, 11, 12, 2, '#7a4d2a'); p.line(12, 2, 7, 1, '#d8dce0'); p.set(6, 2, '#d8dce0'); },
+    scytheDown: p => { p.line(10, 10, 14, 14, '#7a4d2a'); p.line(14, 14, 15, 9, '#d8dce0'); p.set(15, 8, '#d8dce0'); },
+    wheat: p => { for (let i = 0; i < 4; i++) p.line(2 + i, 11, 4 + i, 4, i & 1 ? '#d8b048' : '#c8a040'); p.rect(3, 3, 5, 2, '#f0d070'); p.line(2, 9, 7, 9, '#8a6a2a'); },
+    flour: p => { p.rect(1, 6, 7, 6, '#ece6d8'); p.rect(1, 6, 7, 1, '#ffffff'); p.rect(2, 5, 5, 1, '#c8c0b0'); p.set(4, 8, '#b8b0a0'); },
     rod: p => { p.line(10, 10, 15, 2, '#7a4d2a'); },
     log: p => { p.rect(1, 8, 11, 3, '#8a5a32'); p.rect(1, 10, 11, 1, '#5e3a1f'); p.rect(11, 8, 2, 3, '#d8b67a'); p.set(12, 9, '#a8743f'); },
     planks: p => { p.rect(1, 8, 12, 2, '#c08850'); p.rect(1, 10, 12, 1, '#8e5f34'); },
@@ -481,9 +571,9 @@
     const pair = (a, b) => [person(t, BODY_B, a), person(t, BODY_B, b)];
     const walk = item => [person(t, BODY_A, item), person(t, BODY_B, item)];
     S.people[t] = {
-      walk: walk(), carry: { log: walk('log'), planks: walk('planks'), stone: walk('stone'), fish: walk('fish'), sapling: walk('sapling') },
+      walk: walk(), carry: { log: walk('log'), planks: walk('planks'), stone: walk('stone'), fish: walk('fish'), sapling: walk('sapling'), wheat: walk('wheat'), flour: walk('flour') },
       chop: pair('axeUp', 'axeDown'), hammer: pair('hammerUp', 'hammerDown'), pick: pair('pickUp', 'pickDown'),
-      dig: pair('shovelUp', 'shovelDown'), fish: pair('rod', 'rod'),
+      dig: pair('shovelUp', 'shovelDown'), fish: pair('rod', 'rod'), scythe: pair('scytheUp', 'scytheDown'),
     };
   }
 
@@ -528,6 +618,10 @@
       p.poly([[11, 7], [14, 3], [14, 11]], '#6a8296'); p.set(9, 6, '#1a1a1a'); p.set(4, 5, '#dfe8ef');
     }),
     forester: icon(p => { p.line(7, 13, 7, 7, '#6e4524'); blobs(p, [{ x: 7, y: 5, r: 4.5 }], ['#2d6a2c', '#3f8a35', '#5aa845', '#7cc45a']); }),
+    wheat: icon(p => { for (let i = 0; i < 3; i++) { p.line(4 + i * 3, 13, 5 + i * 2, 5, '#b8963a'); p.rect(4 + i * 2, 1, 3, 5, '#e8c060'); p.set(5 + i * 2, 2, '#f8e090'); } }),
+    flour: icon(p => { p.rect(2, 4, 10, 9, '#ece6d8'); p.rect(2, 4, 10, 1, '#ffffff'); p.rect(4, 2, 6, 2, '#c8c0b0'); p.rect(5, 7, 4, 3, '#b8b0a0'); }),
+    bread: icon(p => { blobs(p, [{ x: 7, y: 8, r: 5.5 }, { x: 4, y: 9, r: 3.5 }, { x: 10, y: 9, r: 3.5 }], ['#8a4a1a', '#b06a2a', '#d0904a', '#e8b06a']); p.line(5, 6, 6, 8, '#f0d0a0'); p.line(8, 5, 9, 7, '#f0d0a0'); }),
+    demolish: icon(p => { p.line(2, 12, 9, 5, '#7a4d2a'); p.line(3, 12, 10, 5, '#5e3a1f'); p.poly([[6, 3], [10, 1], [13, 4], [11, 8]], '#8a9099'); p.line(1, 1, 5, 5, '#e05050'); p.line(5, 1, 1, 5, '#e05050'); }),
     road: icon(p => { p.poly([[1, 13], [5, 1], [9, 1], [13, 13]], '#b8946a'); p.line(7, 3, 7, 4, '#f3e6c4'); p.line(7, 7, 7, 8, '#f3e6c4'); p.line(7, 11, 7, 12, '#f3e6c4'); }),
     sound: icon(p => { p.rect(2, 5, 3, 4, '#ddd'); p.poly([[5, 5], [9, 1], [9, 13], [5, 9]], '#ddd'); }),
     mute: icon(p => { p.rect(2, 5, 3, 4, '#888'); p.poly([[5, 5], [9, 1], [9, 13], [5, 9]], '#888'); p.line(10, 4, 13, 10, '#e05050'); }),
