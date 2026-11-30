@@ -22,13 +22,27 @@
 
   function spr(s, wx, wy) { ctx.drawImage(s.c, Math.round(wx - s.ax), Math.round(wy - s.ay)); }
 
+  function drawAnimal(a, frames, f) {
+    const [wx, wy] = W.toWorld(a.x, a.y), s = frames[f] || frames;
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath(); ctx.ellipse(Math.round(wx), Math.round(wy), 6, 2, 0, 0, Math.PI * 2); ctx.fill();
+    if (a.dead) ctx.globalAlpha = Math.max(0, 1 - Math.max(0, a.t - 1.5));
+    if (a.face < 0) { ctx.save(); ctx.translate(Math.round(wx), 0); ctx.scale(-1, 1); ctx.drawImage(s.c, -s.ax, Math.round(wy - s.ay)); ctx.restore(); }
+    else spr(s, wx, wy);
+    ctx.globalAlpha = 1;
+  }
+  function drawCritter(a) {
+    if (a.dead) return drawAnimal(a, S.animals.deerDead);
+    drawAnimal(a, S.animals[a.kind], a.path.length ? Math.floor(a.anim * 5) % 2 : 0);
+  }
   function drawPerson(u) {
+    if (u.kind === 'donkey') return drawAnimal(u, u.carry ? S.animals.donkeyLoaded : S.animals.donkey, u.path.length ? Math.floor(u.anim * 7) % 2 : 0);
     const [wx, wy] = W.toWorld(u.x, u.y), set = S.people[u.kind] || S.people.resident;
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     ctx.beginPath(); ctx.ellipse(Math.round(wx), Math.round(wy), 4, 2, 0, 0, Math.PI * 2); ctx.fill();
     let frames, f;
     if (u.path.length) {
-      frames = (u.carry && set.carry[u.carry]) || set.walk;
+      frames = u.carry ? (set.carry[u.carry] || set.carry.crate) : set.walk;
       f = Math.floor(u.anim * 7) % 2;
     } else if (set[u.action] && u.action !== 'walk') {
       const step = u.action === 'hammer' ? 0.45 : G.JOBS[u.kind].step;
@@ -199,8 +213,9 @@
     for (const n of W.nature.values()) if (W.explored[W.idx(n.x, n.y)]) list.push([n.x + n.y + 1, 0, n]);
     for (const b of st.buildings) list.push([b.x + b.y + b.size, 1, b]);
     for (const u of st.units) if (!u.hidden) list.push([u.x + u.y + 0.01, 2, u]);
+    for (const a of st.animals) if (W.explored[W.idx(Math.floor(a.x), Math.floor(a.y))]) list.push([a.x + a.y, 3, a]);
     list.sort((a, b) => a[0] - b[0]);
-    for (const [, k, o] of list) k === 0 ? drawNature(o) : k === 1 ? drawBuilding(o) : drawPerson(o);
+    for (const [, k, o] of list) k === 0 ? drawNature(o) : k === 1 ? drawBuilding(o) : k === 2 ? drawPerson(o) : drawCritter(o);
 
     if (pl && pl.x != null) { // Bau-Vorschau
       const [tx, ty] = W.tileTop(pl.x, pl.y);

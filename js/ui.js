@@ -6,19 +6,44 @@
 
   const icon = (name, cls = 'ico') => `<img class="${cls}" src="${S.icons[name]}" alt="">`;
   const costHtml = cost => Object.entries(cost).map(([k, v]) =>
-    `<span class="cost ${st.res[k] >= v ? '' : 'short'}">${icon(k)}${v}</span>`).join('');
+    `<span class="cost ${G.available(k) >= v ? '' : 'short'}">${icon(k)}${v}</span>`).join('');
   const show = (el, on) => {
     el.classList.toggle('hidden', !on);
-    document.body.classList.toggle('sheet-open', ['buildMenu', 'info', 'placeBar'].some(id => !$(id).classList.contains('hidden')));
+    document.body.classList.toggle('sheet-open', ['buildMenu', 'info', 'placeBar', 'store'].some(id => !$(id).classList.contains('hidden')));
   };
 
   // ---------- Rohstoffleiste ----------
   const resEl = $('res');
+  // Baumaterialien einzeln, Nahrung als Summe; Antippen öffnet das Lager
   resEl.innerHTML =
-    Object.keys(G.RESOURCES).map(k => `<div class="pill panel" title="${G.RESOURCES[k].name}">${icon(k)}<b id="r-${k}">0</b></div>`).join('') +
-    `<div class="pill panel" title="Freie Bewohner">${icon('resident')}<b id="r-res">0</b></div>` +
-    `<div class="pill panel" title="Freie Handwerker">${icon('builder')}<b id="r-bld">0</b></div>`;
+    Object.keys(G.RESOURCES).filter(k => G.RESOURCES[k].cat === 'material').map(k => `<button class="pill panel" title="${G.RESOURCES[k].name}">${icon(k)}<b id="r-${k}">0</b></button>`).join('') +
+    `<button class="pill panel" title="Nahrungsmittel (essbar)">${icon('food')}<b id="r-food">0</b></button>` +
+    `<button class="pill panel" title="Freie Bewohner (Träger)">${icon('resident')}<b id="r-res">0</b></button>` +
+    `<button class="pill panel" title="Freie Handwerker">${icon('builder')}<b id="r-bld">0</b></button>` +
+    `<button class="pill panel" title="Esel">${icon('donkey')}<b id="r-donk">0</b></button>`;
+  for (const el of resEl.querySelectorAll('.pill')) el.onclick = () => { G.unlockAudio(); G.sfx('click'); closeInfo(); show(menu, false); fillStore(); show(store, true); };
   const setText = (id, t) => { const el = $(id); if (el.textContent !== String(t)) el.textContent = t; };
+
+  // ---------- Lager-Übersicht ----------
+  const store = $('store');
+  $('storeClose').onclick = () => show(store, false);
+  function fillStore() {
+    const row = k => {
+      const r = G.RESOURCES[k], w = G.waiting(k);
+      return `<div class="srow">${icon(k)}<span class="sname">${r.name}${r.food ? ` <small>sättigt ${Math.round(r.food / 60 * 10) / 10} min</small>` : ''}</span><b>${st.res[k]}</b>${w ? `<small class="wait">+${w} an Betrieben</small>` : '<small class="wait"></small>'}</div>`;
+    };
+    const keys = c => Object.keys(G.RESOURCES).filter(k => G.RESOURCES[k].cat === c);
+    let h = '';
+    for (const [c, name] of Object.entries(G.RES_CATS)) {
+      h += `<h3>${name}</h3>`;
+      if (c === 'food') {
+        h += `<div class="ssub">Essbar</div>` + keys(c).filter(k => G.RESOURCES[k].food).map(row).join('');
+        h += `<div class="ssub">Zutaten</div>` + keys(c).filter(k => !G.RESOURCES[k].food).map(row).join('');
+      } else h += keys(c).map(row).join('');
+    }
+    h += `<p class="snote">„An Betrieben“ = fertige Waren, die noch auf einen Träger warten. Erst im Lager sind sie nutzbar.</p>`;
+    if (store._h !== h) { $('storeBody').innerHTML = h; store._h = h; }
+  }
 
   // ---------- Ton ----------
   const sndBtn = $('sound');
@@ -35,16 +60,26 @@
   $('buildBtn').innerHTML = `${icon('builder', 'ico big')}<span>Bauen</span>`;
   $('buildBtn').onclick = () => { G.unlockAudio(); G.sfx('click'); closeInfo(); fillMenu(); show(menu, true); };
   $('menuClose').onclick = () => show(menu, false);
+  ui.tab = 'material';
   function fillMenu() {
     cards.innerHTML = '';
+    const tabs = document.createElement('div'); tabs.className = 'tabs';
+    for (const [c, name] of Object.entries(G.BUILD_CATS)) {
+      const t = document.createElement('button');
+      t.className = 'tab' + (ui.tab === c ? ' on' : ''); t.textContent = name;
+      t.onclick = () => { ui.tab = c; G.sfx('click'); fillMenu(); };
+      tabs.appendChild(t);
+    }
+    cards.appendChild(tabs);
     for (const [type, def] of Object.entries(G.BUILDINGS)) {
-      if (!def.buildable) continue;
+      if (!def.buildable || def.cat !== ui.tab) continue;
       const ok = G.canAfford(type), c = document.createElement('button');
       c.className = 'card' + (ok ? '' : ' disabled');
       c.innerHTML = `<img class="prev" src="${S.buildingPreview(type)}" alt=""><div class="ctext"><b>${def.name}</b><small>${def.desc}</small><div>${costHtml(def.cost)}</div></div>`;
       c.onclick = () => { if (!ok) { G.sfx('error'); return; } G.sfx('click'); show(menu, false); startPlacing(type); };
       cards.appendChild(c);
     }
+    if (ui.tab !== 'logistics') return;
     const r = document.createElement('button'); // Straße
     r.className = 'card';
     r.innerHTML = `<img class="prev" src="${S.road[5].toDataURL()}" alt=""><div class="ctext"><b>Straße</b><small>Auf Straßen laufen alle Figuren schneller. Kostenlos.</small></div>`;
@@ -159,28 +194,33 @@
   // ---------- Infofenster ----------
   const info = $('info');
   function openInfo(b) { show(menu, false); show(info, true); info.dataset.id = b.id; updateInfo(); }
-  function closeInfo() { show(info, false); st.selected = null; }
+  function closeInfo() { show(info, false); st.selected = null; if (typeof store !== 'undefined') show(store, false); }
   $('infoClose').onclick = closeInfo;
   function updateInfo() {
     const b = st.selected; if (!b || info.classList.contains('hidden')) return;
     const def = G.BUILDINGS[b.type];
     let h = `<div class="ihead"><img class="prev" src="${S.buildingPreview(b.type)}" alt=""><div><b>${def.name}</b>`;
     if (b.type === 'hq') {
-      h += `<small>Herz deiner Siedlung. Hier wohnen Bewohner und Handwerker.</small></div></div>
-        <div class="row">${icon('resident')} Freie Bewohner: <b>${st.residents}</b></div>
+      h += `<small>Herz deiner Siedlung und Hauptlager. Freie Bewohner arbeiten als Träger.</small></div></div>
+        <div class="row">${icon('resident')} Freie Träger hier: <b>${b.idle}</b> &nbsp; ${icon('donkey')} Esel: <b>${b.donk}</b></div>
         <div class="row">${icon('builder')} Freie Handwerker: <b>${st.builders}</b></div>
         <div class="row">${icon('resident')} Bevölkerung: <b>${G.population()} / ${G.CFG.MAX_POP}</b></div>
-        <div class="row">${icon('bread')} Brot: <b>${st.res.bread}</b> – neuer Bewohner ab <b>${G.birthNeed()}</b> Brot</div>
-        <div class="row" style="flex-wrap:wrap">${Object.keys(G.RESOURCES).map(k => `${icon(k)} ${G.RESOURCES[k].name}: <b>${st.res[k]}</b>`).join(' &nbsp; ')}</div>`;
+        <div class="row">${icon('food')} Nahrung: <b>${Math.floor(G.foodUnits())}</b> – neuer Bewohner ab <b>${G.birthNeed()}</b> <small>(in Brot gerechnet)</small></div>`;
+    } else if (def.storage) {
+      h += `<small>${b.state === 'site' ? b.status : 'Träger bringen Waren zum nächsten Lager.'}</small></div></div>`;
+      if (b.state === 'site') h += `<div class="bar"><i style="width:${Math.round(b.progress * 100)}%"></i></div><div class="row">Baufortschritt: <b>${Math.round(b.progress * 100)}%</b></div>`;
+      else h += `<div class="row">${icon('resident')} Freie Träger hier: <b>${b.idle}</b> &nbsp; ${icon('donkey')} Esel: <b>${b.donk}</b></div>`;
     } else {
       h += `<small>${b.status || ''}</small></div></div>`;
       if (b.state === 'site') h += `<div class="bar"><i style="width:${Math.round(b.progress * 100)}%"></i></div><div class="row">Baufortschritt: <b>${Math.round(b.progress * 100)}%</b></div>`;
       else {
         h += `<div class="row">${icon('resident')} Arbeiter: <b>${b.workerHome ? def.jobName : b.worker ? 'zieht ein…' : 'keiner'}</b></div>`;
-        h += def.produces ? `<div class="row">${icon(def.produces)} Geliefert: <b>${b.produced} ${G.RESOURCES[def.produces].name}</b></div>`
+        if (def.produces === 'donkey') h += `<div class="row">${icon('donkey')} Gezüchtete Esel: <b>${b.produced}</b> &nbsp; (alle: ${G.totalDonkeys()} / ${G.CFG.MAX_DONKEYS})</div>`;
+        else h += def.produces ? `<div class="row">${icon(def.produces)} Hergestellt: <b>${b.produced} ${G.RESOURCES[def.produces].name}</b></div>`
           : `<div class="row">${icon('forester')} Gepflanzte Bäume: <b>${b.produced}</b></div>`;
+        if (def.input) h += `<div class="row">${icon(def.input)} Vorrat: <b>${b.inn} ${G.RESOURCES[def.input].name}</b>${b.innInc ? ` (+${b.innInc} unterwegs)` : ''}</div>`;
+        if (def.produces && def.produces !== 'donkey') h += `<div class="row">${icon(def.produces)} Wartet auf Träger: <b>${b.out}</b> / ${G.CFG.OUT_MAX}</div>`;
         if (b.type === 'farm') h += `<div class="row">${icon('wheat')} Felder: <b>${[...W.nature.values()].filter(n => n.kind === 'field' && n.owner === b.id).length} / ${def.maxFields}</b></div>`;
-        if (def.localStock) h += `<div class="row">${icon(def.produces)} Im Lager: <b>${b.stock}</b> (zum Abholen)</div>`;
         if (b.workerHome && b.worker) {
           const u = b.worker, t = Math.max(0, Math.ceil(u.food));
           h += `<div class="row">${icon('bread')} ${G.isHungry(u) ? '<b style="color:#ff9a7a">Hungrig</b> – arbeitet langsamer' : `Satt (noch ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')})`}</div>`;
@@ -220,9 +260,10 @@
 
   // ---------- pro Frame ----------
   ui.update = function () {
-    for (const k in G.RESOURCES) setText('r-' + k, st.res[k]);
-    setText('r-res', st.residents); setText('r-bld', st.builders);
+    setText('r-wood', st.res.wood); setText('r-stone', st.res.stone); setText('r-food', G.foodCount());
+    setText('r-res', G.freeResidents()); setText('r-bld', st.builders); setText('r-donk', G.totalDonkeys());
     updateQuest(); updateInfo();
+    if (!store.classList.contains('hidden')) fillStore();
     if (!menu.classList.contains('hidden') && menu._res !== JSON.stringify(st.res)) { menu._res = JSON.stringify(st.res); fillMenu(); }
   };
 })();

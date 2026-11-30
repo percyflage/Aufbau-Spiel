@@ -39,14 +39,29 @@ Jedes Gebäude wird von einem Handwerker gebaut (Fundament → Gerüst → Haus)
 | Getreidefarm     | 4 Holz, 1 Stein | Bauer      | legt bis zu 6 Weizenfelder rund um die Farm an, sät und erntet → Weizen |
 | Windmühle (2×2)  | 8 Holz, 4 Stein | Müller     | holt Weizen von der Farm, mahlt Mehl |
 | Bäckerei         | 5 Holz, 3 Stein | Bäcker     | holt Mehl von der Windmühle, backt Brot |
+| Jagdhaus         | 4 Holz, 1 Stein | Jäger      | jagt Wild (Hirsche) → Fleisch |
+| Kuhfarm          | 5 Holz, 2 Stein | Hirte      | hält 3 Kühe und melkt sie → Milch |
+| Käserei          | 4 Holz, 3 Stein | Käser      | macht aus Milch Käse |
+| Lagerhaus        | 6 Holz, 4 Stein | –          | zusätzliches Lager, kürzere Trägerwege |
+| Eselfarm         | 5 Holz, 2 Stein | Eselzüchter| züchtet aus 2 Weizen einen Esel (max. 10) |
 | Straße           | kostenlos       | –          | Figuren laufen darauf 1,8× so schnell |
 
-**Brot & Bevölkerung:** Jeder Arbeiter isst alle 150 s ein Brot. Ohne Brot ist er hungrig und arbeitet 1,6× langsamer.
-Liegt genug Brot im Lager (halb so viel wie Arbeiter + 3), kommt alle 20 s ein neuer Bewohner ins Hauptquartier (max. 40).
+Im Baumenü sind die Gebäude in drei Kategorien sortiert: **Baumaterial**, **Nahrung**, **Lager & Transport**.
+
+**Träger wie bei Siedler:** Fertige Waren bleiben am Betrieb liegen (max. 6). Freie Bewohner holen sie als Träger ab und bringen sie
+zum nächsten Lager (Hauptquartier oder Lagerhaus) – erst dann sind sie nutzbar. Verarbeiter (Mühle, Bäckerei, Käserei, Eselfarm)
+bekommen ihre Zutaten direkt geliefert. Esel sind 1,6× schneller und tragen 2 Waren.
+
+**Rohstoffe:** *Baumaterialien* (Holz, Stein) und *Nahrungsmittel* – essbar (Brot, Käse, Fleisch, Fisch) und Zutaten (Weizen, Mehl, Milch).
+Die obere Leiste zeigt Holz, Stein und die Summe der essbaren Nahrung; Antippen öffnet die Lager-Übersicht.
+
+**Essen & Bevölkerung:** Arbeiter essen, wenn sie hungrig werden, zuerst das sättigendste Essen:
+Brot 2,5 min, Käse 2 min, Fleisch 1,7 min, Fisch 1 min. Ohne Essen arbeiten sie 1,6× langsamer.
+Liegt genug Nahrung im Lager (in Brot gerechnet: halb so viel wie Arbeiter + 3), kommt alle 20 s ein neuer Bewohner (max. 40).
 
 **Abriss:** Baustellen geben die vollen Kosten zurück, fertige Gebäude die Hälfte. Der Arbeiter kehrt als freier Bewohner ins Hauptquartier zurück, die Felder einer Farm verschwinden.
 
-15 Aufgaben führen durch das Spiel.
+19 Aufgaben führen durch das Spiel.
 
 ## Aufbau des Codes
 
@@ -55,7 +70,7 @@ Liegt genug Brot im Lager (halb so viel wie Arbeiter + 3), kommt alle 20 s ein n
 | `js/config.js`     | **Spieldaten**: Gebäude, Kosten, Rohstoffe, Startbevölkerung, Aufgaben |
 | `js/sprites.js`    | Prozedural erzeugte Pixel-Grafik (Gelände, Bäume, Häuser, Figuren, Icons) |
 | `js/world.js`      | Inselgenerierung (Wald, See, Felsen), Nebel des Krieges, Wegfindung (A*), Straßen, Gelände-Cache |
-| `js/entities.js`   | Spiellogik: Bauen, Straßen, Handwerker, Bewohner, Berufe (`G.JOBS`), Natur, Effekte |
+| `js/entities.js`   | Spiellogik: Bauen, Straßen, Lager & Träger, Berufe (`G.JOBS`), Tiere, Essen, Natur, Effekte |
 | `js/render.js`     | Kamera und Zeichnen der Welt |
 | `js/ui.js`         | Oberfläche: Rohstoffleiste, Aufgaben, Baumenü, Infofenster |
 | `js/input.js`      | Touch-, Maus- und Tastatursteuerung |
@@ -70,4 +85,4 @@ Alle Grafiken und Sounds werden beim Start im Code erzeugt. Es gibt keine extern
 - Neuer Rohstoff: Eintrag in `G.RESOURCES` und ein Icon in `S.icons`.
 - Neue Aufgabe: Eintrag in `G.QUESTS`.
 - Neuer Beruf: Eintrag in `G.JOBS` (`entities.js`) mit `find`, `hit`, `finish`.
-- Ideen: Träger und Lager, Fisch als Nahrung, Speichern, Erkundung, Militär.
+- Ideen: Speichern, Erkundung, Werkzeuge, Militär.

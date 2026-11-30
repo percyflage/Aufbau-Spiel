@@ -83,6 +83,16 @@
   #placeHint { padding: 8px 12px; font-size: 16px; max-width: min(420px, calc(100vw - 16px)); text-align: center; }
   #placeBar .row2 { display: flex; gap: 12px; }
 
+  .pill { font: inherit; color: var(--paper); cursor: pointer; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tab { flex: 1; min-height: 44px; padding: 6px 8px; font-size: 16px; font-weight: 700; color: var(--paper); background: var(--wood-d); border: 2px solid var(--wood-d); border-radius: 6px; }
+  .tab.on { background: var(--gold); color: var(--ink); }
+  #store h3 { margin: 12px 0 4px; font-size: 18px; color: var(--gold); } #store h3:first-child { margin-top: 0; }
+  .ssub { font-size: 13px; opacity: .75; margin: 6px 0 2px; text-transform: uppercase; letter-spacing: .05em; }
+  .srow { display: grid; grid-template-columns: 24px 1fr auto 110px; align-items: center; gap: 8px; padding: 4px 6px; font-size: 17px; border-bottom: 1px solid rgba(0,0,0,.2); }
+  .srow b { font-variant-numeric: tabular-nums; text-align: right; } .srow small { font-size: 13px; opacity: .8; }
+  .srow .wait { color: var(--gold); text-align: right; }
+  .snote { font-size: 13px; opacity: .8; margin: 10px 0 0; }
   #info .ihead { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; padding-right: 44px; }
   #info .ihead b { font-size: 21px; display: block; } #info .ihead small { font-size: 16px; opacity: .85; }
   #info .row { font-size: 17px; margin: 4px 0; display: flex; align-items: center; gap: 6px; }
@@ -116,6 +126,12 @@
   <button id="menuClose" class="x">✕</button>
   <h2>Gebäude bauen</h2>
   <div id="cards"></div>
+</div>
+
+<div id="store" class="sheet panel hidden">
+  <button id="storeClose" class="x">✕</button>
+  <h2>Lager</h2>
+  <div id="storeBody"></div>
 </div>
 
 <div id="info" class="sheet panel hidden">

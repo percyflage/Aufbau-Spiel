@@ -488,8 +488,52 @@
     return { c: p.canvas(), ax: ox, ay: oy };
   }
 
+  const crate = (p, x, y) => { p.rect(x - 3, y - 5, 6, 5, '#b07a45'); p.rect(x - 3, y - 5, 6, 1, '#c8935a'); p.line(x - 3, y - 5, x + 2, y - 1, '#7a4d2a'); };
+  const barrel = (p, x, y) => { p.rect(x - 2, y - 6, 5, 6, '#8a5a32'); p.rect(x - 2, y - 4, 5, 1, '#4a4644'); p.rect(x - 2, y - 7, 5, 1, '#a8743f'); };
+  const warehouseHut = () => hut({
+    roof: ['#7a5a3a', '#8e6a46', '#6a4e32', '#4e3824', '#5a4029', '#3a2a1a'], wall: PLANKS,
+    extras(p, P) {
+      let [x, y] = P(1.0, 0.3, 0); crate(p, x, y); [x, y] = P(1.0, 0.55, 0); barrel(p, x, y); [x, y] = P(1.0, 0.42, 5); crate(p, x, y);
+      [x, y] = P(1.0, 0.8, 0); p.rect(x - 2, y - 5, 5, 5, '#ece6d8'); p.rect(x - 1, y - 6, 3, 1, '#c8c0b0');
+    },
+  });
+  const hunterHut = () => hut({
+    roof: ['#3d5a2a', '#4e6e36', '#355024', '#26391a', '#2c421e', '#1c2a12'], wall: ['#8e6a46', '#6e4e30', '#6a4e32', '#4e3824'],
+    extras(p, P) {
+      const [ax, ay] = P(0.8, 0.5, 17); // Geweih am Giebel
+      p.rect(ax - 1, ay, 3, 2, '#7a5030'); p.line(ax - 1, ay, ax - 4, ay - 4, '#e8dcc0'); p.line(ax + 1, ay, ax + 4, ay - 4, '#e8dcc0'); p.set(ax - 3, ay - 2, '#e8dcc0'); p.set(ax + 3, ay - 2, '#e8dcc0');
+      const [fx, fy] = P(1.0, 0.55, 0); // Fell auf Rahmen
+      p.line(fx - 4, fy, fx - 4, fy - 9, '#5e3a1f'); p.line(fx + 3, fy, fx + 3, fy - 9, '#5e3a1f'); p.rect(fx - 3, fy - 8, 6, 6, '#a87a48'); p.rect(fx - 2, fy - 7, 4, 4, '#c0905a');
+    },
+  });
+  const cowfarmHut = () => hut({
+    roof: ['#6a6a72', '#80808a', '#5e5e66', '#46464e', '#505058', '#34343a'], wall: ['#b8402e', '#963222', '#8e2e20', '#6e2216'],
+    extras(p, P) {
+      for (const v of [0.15, 0.45, 0.75]) { const [x, y] = P(1.02, v, 0); p.line(x, y, x, y - 5, '#e8dcc0'); }
+      const [a, b] = P(1.02, 0.15, 3), [c, d] = P(1.02, 0.75, 3); p.line(a, b, c, d, '#e8dcc0');
+      const [mx, my] = P(0.85, 1.0, 0); p.rect(mx - 1, my - 5, 3, 5, '#c9ced6'); p.rect(mx - 1, my - 6, 3, 1, '#9aa0a8');
+    },
+  });
+  const dairyHut = () => hut({
+    roof: ['#c0703a', '#d8884a', '#a86030', '#7a4422', '#8a4e28', '#5a3216'], wall: ['#ece2c8', '#cfc2a2', '#c4b894', '#a89a76'],
+    extras(p, P) {
+      for (const [v, h] of [[0.35, 0], [0.6, 0], [0.48, 3]]) {
+        const [x, y] = P(1.0, v, h); p.rect(x - 3, y - 3, 6, 3, '#f0c040'); p.rect(x - 3, y - 3, 6, 1, '#f8d870'); p.set(x + 2, y - 1, '#c89820');
+      }
+    },
+  });
+  const donkeyHut = () => hut({
+    roof: ['#d6ae4f', '#e8c565', '#c99f45', '#9b7a32', '#ad8a3a', '#8a6a2a'], wall: ['#a89070', '#887050', '#7a6448', '#5e4c36'],
+    extras(p, P) {
+      const [x, y] = P(1.0, 0.55, 0); p.rect(x - 4, y - 3, 8, 3, '#7a4d2a'); p.rect(x - 3, y - 3, 6, 1, '#4a8ac0'); // Tränke
+      for (const v of [0.1, 0.9]) { const [fx, fy] = P(1.02, v, 0); p.line(fx, fy, fx, fy - 6, '#6e4524'); }
+      const [hx, hy] = P(0.85, 1.0, 0); p.rect(hx - 3, hy - 4, 6, 4, '#e0c060'); p.rect(hx - 3, hy - 4, 6, 1, '#f0d880');
+    },
+  });
+
   S.buildings = { hq: hq(), lumberjack: lumberHut(), forester: foresterHut(), quarry: quarryHut(), fisher: fisherHut(),
-    farm: farmHut(), mill: mill(), bakery: bakeryHut() };
+    farm: farmHut(), mill: mill(), bakery: bakeryHut(), warehouse: warehouseHut(), hunter: hunterHut(),
+    cowfarm: cowfarmHut(), dairy: dairyHut(), donkeyfarm: donkeyHut() };
   S.sites = { 1: [siteFoundation(1), siteFrame(1)], 2: [siteFoundation(2), siteFrame(2)] };
 
   // ---------- Weizenfelder ----------
@@ -533,6 +577,11 @@
     stonecutter: { H: '#7a828c', T: '#8e5f34', D: '#6e4726', P: '#4a4644' },
     fisher:      { H: '#e8c840', T: '#d8b83a', D: '#b09430', P: '#34506e' },
     farmer:      { H: '#e0c060', T: '#b04a3a', D: '#8a3a2e', P: '#4a5a8a' },
+    carrier:     { H: '#4a2e18', T: '#8a6a4a', D: '#6e5236', P: '#4a3b2a' },
+    hunter:      { H: '#4e6e36', T: '#5a7a3a', D: '#465e2c', P: '#5a4632' },
+    herder:      { H: '#a87a48', T: '#e8dcc0', D: '#c8b898', P: '#4a5a8a' },
+    cheesemaker: { H: '#f0c040', T: '#e8e4dc', D: '#c8c0b0', P: '#5a4632' },
+    breeder:     { H: '#7a5a3a', T: '#7a8a5a', D: '#5e6c44', P: '#4a3b2a' },
     miller:      { H: '#e8e4dc', T: '#d8d2c4', D: '#b8b0a0', P: '#6a5a4a' },
     baker:       { H: '#f4f4f0', T: '#f0ece2', D: '#cfc8b8', P: '#4a4644' },
   };
@@ -555,6 +604,15 @@
     planks: p => { p.rect(1, 8, 12, 2, '#c08850'); p.rect(1, 10, 12, 1, '#8e5f34'); },
     stone: p => { p.rect(2, 7, 6, 4, '#8a919b'); p.rect(2, 7, 6, 1, '#adb3ba'); p.rect(6, 9, 2, 2, '#6b727e'); },
     fish: p => { p.rect(12, 11, 3, 2, '#9fb6c8'); p.set(15, 11, '#6a8296'); p.set(15, 13, '#6a8296'); p.set(12, 11, '#dfe8ef'); p.line(12, 10, 12, 11, '#3a2a1a'); },
+    bowDraw: p => { p.line(13, 3, 15, 7, '#7a4d2a'); p.line(15, 8, 13, 13, '#7a4d2a'); p.line(13, 4, 11, 8, '#e8e8e8'); p.line(11, 8, 13, 12, '#e8e8e8'); p.line(9, 8, 16, 8, '#c8a060'); p.set(16, 8, '#c9ced6'); },
+    bowRelease: p => { p.line(13, 3, 15, 7, '#7a4d2a'); p.line(15, 8, 13, 13, '#7a4d2a'); p.line(13, 4, 13, 12, '#e8e8e8'); },
+    bucket: p => { p.rect(11, 12, 4, 4, '#9aa0a8'); p.rect(11, 12, 4, 1, '#ffffff'); },
+    bucket2: p => { p.rect(11, 12, 4, 4, '#9aa0a8'); p.rect(11, 12, 4, 1, '#ffffff'); p.set(13, 10, '#ffffff'); },
+    meat: p => { p.rect(2, 7, 6, 4, '#c0504a'); p.rect(2, 7, 6, 1, '#e07a70'); p.line(7, 9, 9, 9, '#f0e8d8'); p.set(10, 8, '#f0e8d8'); p.set(10, 10, '#f0e8d8'); },
+    milk: p => { p.rect(11, 11, 4, 5, '#9aa0a8'); p.rect(11, 11, 4, 1, '#ffffff'); p.line(11, 10, 14, 10, '#6a7078'); },
+    cheese: p => { p.rect(1, 8, 7, 3, '#f0c040'); p.rect(1, 8, 7, 1, '#f8d870'); p.set(3, 9, '#c89820'); p.set(6, 10, '#c89820'); },
+    bread: p => { p.rect(2, 8, 6, 3, '#c07a3a'); p.rect(3, 7, 4, 1, '#d8985a'); p.set(4, 8, '#f0d0a0'); },
+    crate: p => { p.rect(1, 6, 7, 6, '#b07a45'); p.rect(1, 6, 7, 1, '#c8935a'); p.line(1, 6, 7, 11, '#7a4d2a'); },
     sapling: p => { p.line(3, 11, 3, 6, '#6e4524'); p.rect(1, 4, 5, 3, '#5aa845'); p.set(3, 3, '#7cc45a'); p.rect(2, 11, 3, 2, '#7a4d2a'); },
   };
   S.rodTip = [7, -15];
@@ -571,7 +629,9 @@
     const pair = (a, b) => [person(t, BODY_B, a), person(t, BODY_B, b)];
     const walk = item => [person(t, BODY_A, item), person(t, BODY_B, item)];
     S.people[t] = {
-      walk: walk(), carry: { log: walk('log'), planks: walk('planks'), stone: walk('stone'), fish: walk('fish'), sapling: walk('sapling'), wheat: walk('wheat'), flour: walk('flour') },
+      walk: walk(), carry: { log: walk('log'), wood: walk('log'), planks: walk('planks'), stone: walk('stone'), fish: walk('fish'), sapling: walk('sapling'), wheat: walk('wheat'), flour: walk('flour'),
+        meat: walk('meat'), milk: walk('milk'), cheese: walk('cheese'), bread: walk('bread'), crate: walk('crate') },
+      shoot: pair('bowDraw', 'bowRelease'), milk: pair('bucket', 'bucket2'),
       chop: pair('axeUp', 'axeDown'), hammer: pair('hammerUp', 'hammerDown'), pick: pair('pickUp', 'pickDown'),
       dig: pair('shovelUp', 'shovelDown'), fish: pair('rod', 'rod'), scythe: pair('scytheUp', 'scytheDown'),
     };
@@ -595,6 +655,31 @@
       if (!p.get(x, y) && diamondIn(x, y) && (p.get(x + 1, y) || p.get(x - 1, y) || p.get(x, y + 1) || p.get(x, y - 1))) p.set(x, y, '#6e5a3a');
     S.road.push(p.canvas());
   }
+
+  // ---------- Tiere ----------
+  function animal(rows, pal, w, h) {
+    const p = new Pix(w + 2, h + 2);
+    rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') p.set(x + 1, y + 1, pal[ch]); }));
+    p.outline('#1a120c');
+    return { c: p.canvas(), ax: Math.round((w + 2) / 2), ay: h + 1 };
+  }
+  const DEER = ['...........a.a', '..........aa.a', '...........HH.', '..........HHHE', 'BBBBBBBBBBHH..', 'BBBBBBBBBBB...', 'WBBBBBBBBBB...', '.DDDDDDDDD....'];
+  const DEER_PAL = { a: '#e8dcc0', H: '#a87a48', E: '#1a1a1a', B: '#9a6a3a', D: '#7a5030', W: '#f0e8d8', L: '#7a5030', F: '#3a2a1a' };
+  const COW = ['...........k..k.', '...........WWWW.', '.WWWKKWWWWWWWWEW', 'WWWKKKWWWKKWWWWW', 'WWWWKWWWWKKWWPP.', 'WKKWWWWWWWWWW...', '.WWWWWWWWWWW....', '.WW.UU....WW....'];
+  const COW_PAL = { k: '#3a3a3a', W: '#f2f0ea', K: '#2a2a2a', E: '#1a1a1a', P: '#e8a0a0', U: '#f0b0b0', L: '#d8d4cc', F: '#3a2a1a' };
+  const DONKEY = ['..........e.e.', '..........eGe.', '..........GGGG', 'M.........GGGE', 'MGGGGGGGGGGGM.', '.GGGGGGGGGGG..', '.gGGGGGGGGGg..', '..gggggggggg..'];
+  const DONKEY_PAL = { e: '#5e5e66', G: '#8a8a92', g: '#a8a8b0', M: '#4a4a52', E: '#1a1a1a', L: '#6a6a72', F: '#2a2a2a', S: '#a8743f', s: '#8a5a32' };
+  const legs = (w, a, b, A) => A
+    ? ['.'.repeat(a) + 'L.L' + '.'.repeat(b - a - 3) + 'L.L' + '.'.repeat(w - b - 3), '.'.repeat(a) + 'L.L' + '.'.repeat(b - a - 3) + 'L.L' + '.'.repeat(w - b - 3), '.'.repeat(a) + 'F.F' + '.'.repeat(b - a - 3) + 'F.F' + '.'.repeat(w - b - 3)]
+    : ['.'.repeat(a + 1) + 'LL' + '.'.repeat(b - a - 2) + 'LL' + '.'.repeat(w - b - 3), '.'.repeat(a + 1) + 'L' + '.'.repeat(b - a) + 'L' + '.'.repeat(w - b - 3), '.'.repeat(a + 1) + 'F' + '.'.repeat(b - a) + 'F' + '.'.repeat(w - b - 3)];
+  const withBags = rows => rows.map((r, y) => (y >= 3 && y <= 6 ? r.slice(0, 3) + (y === 3 ? 'SSSSSS' : 'SsSSsS') + r.slice(9) : r));
+  S.animals = {
+    deer: [animal([...DEER, ...legs(14, 1, 8, true)], DEER_PAL, 14, 11), animal([...DEER, ...legs(14, 1, 8, false)], DEER_PAL, 14, 11)],
+    cow: [animal([...COW, ...legs(16, 1, 10, true)], COW_PAL, 16, 11), animal([...COW, ...legs(16, 1, 10, false)], COW_PAL, 16, 11)],
+    donkey: [animal([...DONKEY, ...legs(14, 2, 9, true)], DONKEY_PAL, 14, 11), animal([...DONKEY, ...legs(14, 2, 9, false)], DONKEY_PAL, 14, 11)],
+    donkeyLoaded: [animal([...withBags(DONKEY), ...legs(14, 2, 9, true)], DONKEY_PAL, 14, 11), animal([...withBags(DONKEY), ...legs(14, 2, 9, false)], DONKEY_PAL, 14, 11)],
+    deerDead: animal(['..............', '..............', '.BBBBBBBBBBHHE', 'WBBBBBBBBBBHH.', '.DDDDDDDDDD.aa', 'LL..LL........'], DEER_PAL, 14, 6),
+  };
 
   // ---------- Icons für die Oberfläche ----------
   function icon(draw) { const p = new Pix(14, 14); draw(p); p.outline('#1a120c'); return p.canvas().toDataURL(); }
@@ -621,6 +706,11 @@
     wheat: icon(p => { for (let i = 0; i < 3; i++) { p.line(4 + i * 3, 13, 5 + i * 2, 5, '#b8963a'); p.rect(4 + i * 2, 1, 3, 5, '#e8c060'); p.set(5 + i * 2, 2, '#f8e090'); } }),
     flour: icon(p => { p.rect(2, 4, 10, 9, '#ece6d8'); p.rect(2, 4, 10, 1, '#ffffff'); p.rect(4, 2, 6, 2, '#c8c0b0'); p.rect(5, 7, 4, 3, '#b8b0a0'); }),
     bread: icon(p => { blobs(p, [{ x: 7, y: 8, r: 5.5 }, { x: 4, y: 9, r: 3.5 }, { x: 10, y: 9, r: 3.5 }], ['#8a4a1a', '#b06a2a', '#d0904a', '#e8b06a']); p.line(5, 6, 6, 8, '#f0d0a0'); p.line(8, 5, 9, 7, '#f0d0a0'); }),
+    meat: icon(p => { blobs(p, [{ x: 6, y: 7, r: 5 }], ['#8a2a24', '#b0403a', '#d0605a', '#e88a80']); p.rect(10, 9, 3, 2, '#f0e8d8'); p.set(13, 8, '#f0e8d8'); p.set(13, 11, '#f0e8d8'); }),
+    milk: icon(p => { p.rect(3, 3, 8, 10, '#c9ced6'); p.rect(3, 3, 8, 2, '#ffffff'); p.rect(4, 1, 6, 2, '#9aa0a8'); p.rect(4, 7, 6, 3, '#4a8ac0'); }),
+    cheese: icon(p => { p.poly([[1, 6], [12, 2], [13, 11], [1, 12]], '#f0c040'); p.line(1, 6, 12, 2, '#f8d870'); p.set(5, 8, '#c89820'); p.set(9, 9, '#c89820'); p.set(7, 5, '#c89820'); }),
+    food: icon(p => { p.poly([[1, 6], [13, 6], [11, 13], [3, 13]], '#a8743f'); p.line(2, 9, 12, 9, '#7a4d2a'); p.rect(3, 3, 5, 3, '#d0904a'); p.rect(8, 2, 4, 4, '#f0c040'); }),
+    donkey: icon(p => { p.rect(2, 5, 8, 5, '#8a8a92'); p.rect(9, 2, 3, 5, '#8a8a92'); p.set(9, 1, '#5e5e66'); p.set(11, 1, '#5e5e66'); p.set(11, 4, '#1a1a1a'); p.rect(3, 10, 1, 3, '#5e5e66'); p.rect(8, 10, 1, 3, '#5e5e66'); p.rect(4, 5, 4, 3, '#a8743f'); }),
     demolish: icon(p => { p.line(2, 12, 9, 5, '#7a4d2a'); p.line(3, 12, 10, 5, '#5e3a1f'); p.poly([[6, 3], [10, 1], [13, 4], [11, 8]], '#8a9099'); p.line(1, 1, 5, 5, '#e05050'); p.line(5, 1, 1, 5, '#e05050'); }),
     road: icon(p => { p.poly([[1, 13], [5, 1], [9, 1], [13, 13]], '#b8946a'); p.line(7, 3, 7, 4, '#f3e6c4'); p.line(7, 7, 7, 8, '#f3e6c4'); p.line(7, 11, 7, 12, '#f3e6c4'); }),
     sound: icon(p => { p.rect(2, 5, 3, 4, '#ddd'); p.poly([[5, 5], [9, 1], [9, 13], [5, 9]], '#ddd'); }),
