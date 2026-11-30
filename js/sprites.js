@@ -711,10 +711,50 @@
     cheese: icon(p => { p.poly([[1, 6], [12, 2], [13, 11], [1, 12]], '#f0c040'); p.line(1, 6, 12, 2, '#f8d870'); p.set(5, 8, '#c89820'); p.set(9, 9, '#c89820'); p.set(7, 5, '#c89820'); }),
     food: icon(p => { p.poly([[1, 6], [13, 6], [11, 13], [3, 13]], '#a8743f'); p.line(2, 9, 12, 9, '#7a4d2a'); p.rect(3, 3, 5, 3, '#d0904a'); p.rect(8, 2, 4, 4, '#f0c040'); }),
     donkey: icon(p => { p.rect(2, 5, 8, 5, '#8a8a92'); p.rect(9, 2, 3, 5, '#8a8a92'); p.set(9, 1, '#5e5e66'); p.set(11, 1, '#5e5e66'); p.set(11, 4, '#1a1a1a'); p.rect(3, 10, 1, 3, '#5e5e66'); p.rect(8, 10, 1, 3, '#5e5e66'); p.rect(4, 5, 4, 3, '#a8743f'); }),
+    tree: icon(p => { p.line(7, 13, 7, 8, '#6e4524'); blobs(p, [{ x: 7, y: 5.5, r: 5 }], ['#1f4d22', '#2d6a2c', '#3f8a35', '#5aa845', '#7cc45a']); }),
+    water: icon(p => { p.rect(1, 4, 12, 8, '#3485c4'); for (const y of [6, 9]) for (let x = 2; x < 12; x += 4) { p.set(x, y, '#9fd0f0'); p.set(x + 1, y - 1, '#9fd0f0'); } }),
+    deer: icon(p => { p.rect(2, 6, 8, 4, '#9a6a3a'); p.rect(9, 3, 3, 4, '#a87a48'); p.line(9, 2, 8, 0, '#e8dcc0'); p.line(11, 2, 12, 0, '#e8dcc0'); p.set(11, 4, '#1a1a1a'); for (const x of [3, 5, 8, 9]) p.rect(x, 10, 1, 3, '#7a5030'); }),
+    cow: icon(p => { p.rect(1, 5, 10, 5, '#f2f0ea'); p.rect(3, 6, 2, 2, '#2a2a2a'); p.rect(7, 5, 2, 2, '#2a2a2a'); p.rect(10, 3, 3, 4, '#f2f0ea'); p.set(12, 6, '#e8a0a0'); p.set(10, 2, '#3a3a3a'); p.set(12, 2, '#3a3a3a'); for (const x of [2, 4, 8, 10]) p.rect(x, 10, 1, 3, '#d8d4cc'); }),
+    rock: icon(p => blobs(p, [{ x: 7, y: 8, r: 5.5 }, { x: 3, y: 10, r: 3 }], ['#4f5560', '#6b727e', '#8a919b', '#adb3ba'])),
+    field: icon(p => { p.poly([[0, 9], [7, 5], [14, 9], [7, 13]], '#86592f'); for (let i = 0; i < 4; i++) p.line(3 + i * 2, 9 - i, 3 + i * 2, 5 - i, '#e8c060'); }),
+    sapling: icon(p => { p.rect(5, 10, 5, 3, '#a0522d'); p.line(7, 10, 7, 5, '#6e4524'); p.rect(4, 3, 3, 3, '#5aa845'); p.rect(8, 2, 3, 3, '#7cc45a'); }),
+    clock: icon(p => { for (let a = 0; a < 40; a++) p.set(Math.round(7 + Math.cos(a / 40 * 6.283) * 5.5), Math.round(7 + Math.sin(a / 40 * 6.283) * 5.5), '#3a2a1a'); for (let y = 3; y < 12; y++) for (let x = 3; x < 12; x++) if ((x - 7) ** 2 + (y - 7) ** 2 < 25) p.set(x, y, '#f3e6c4'); p.line(7, 7, 7, 3, '#3a2a1a'); p.line(7, 7, 10, 8, '#c0392b'); }),
+    storage: icon(p => { p.rect(1, 6, 12, 7, '#b07a45'); p.poly([[0, 7], [7, 1], [14, 7]], '#7a5a3a'); p.rect(5, 8, 4, 5, '#3a2412'); }),
     demolish: icon(p => { p.line(2, 12, 9, 5, '#7a4d2a'); p.line(3, 12, 10, 5, '#5e3a1f'); p.poly([[6, 3], [10, 1], [13, 4], [11, 8]], '#8a9099'); p.line(1, 1, 5, 5, '#e05050'); p.line(5, 1, 1, 5, '#e05050'); }),
     road: icon(p => { p.poly([[1, 13], [5, 1], [9, 1], [13, 13]], '#b8946a'); p.line(7, 3, 7, 4, '#f3e6c4'); p.line(7, 7, 7, 8, '#f3e6c4'); p.line(7, 11, 7, 12, '#f3e6c4'); }),
     sound: icon(p => { p.rect(2, 5, 3, 4, '#ddd'); p.poly([[5, 5], [9, 1], [9, 13], [5, 9]], '#ddd'); }),
     mute: icon(p => { p.rect(2, 5, 3, 4, '#888'); p.poly([[5, 5], [9, 1], [9, 13], [5, 9]], '#888'); p.line(10, 4, 13, 10, '#e05050'); }),
   };
+  // Icons zusätzlich als Bilder für das Zeichnen auf der Karte
+  S.iconImg = {};
+  for (const [k, url] of Object.entries(S.icons)) { const img = new Image(); img.src = url; S.iconImg[k] = img; }
+  // Sprechblase für Warnungen über Gebäuden
+  S.bubble = (() => {
+    const p = new Pix(20, 22);
+    for (let y = 1; y < 18; y++) for (let x = 1; x < 19; x++) if (!((x < 3 || x > 16) && (y < 3 || y > 15))) p.set(x, y, '#fbf3dc');
+    p.rect(8, 18, 4, 1, '#fbf3dc'); p.rect(9, 19, 2, 1, '#fbf3dc');
+    p.outline('#2a1a0c');
+    return p.canvas();
+  })();
+  // Ausbaustufen der Lager: Anbau (Stufe 2) und Wachturm (Stufe 3)
+  S.annex = (() => {
+    const ox = 12, oy = 14, P = iso(ox, oy), p = new Pix(26, 30);
+    faceV(p, ox, oy, 0.7, 0, 0.7, 0, 9, (u, h) => (u > 0.25 && u < 0.45 && h < 7 ? '#3a2412' : Math.floor(h) % 3 === 0 ? '#a06c3c' : '#c08850'));
+    faceU(p, ox, oy, 0.7, 0, 0.7, 0, 9, (v, h) => (Math.floor(h) % 3 === 0 ? '#6e4726' : '#8e5f34'), v => 9 + v * 6);
+    p.poly([P(-0.08, -0.08, 9), P(0.78, -0.08, 9), P(0.78, 0.78, 13.5), P(-0.08, 0.78, 13.5)], (x, y) => (((y - x * 0.5) | 0) % 3 === 0 ? '#5e5a58' : '#7a7470'));
+    const [cx, cy] = P(0.85, 0.35, 0); p.rect(cx - 2, cy - 4, 5, 4, '#b07a45'); p.rect(cx - 2, cy - 4, 5, 1, '#c8935a');
+    p.outline('#1c120b');
+    return { c: p.canvas(), ax: ox, ay: oy };
+  })();
+  S.tower = (() => {
+    const p = new Pix(18, 40);
+    for (const x of [4, 12]) { p.line(x, 38, x, 12, '#6e4524'); p.line(x + 1, 38, x + 1, 12, '#4e2f17'); }
+    for (let y = 18; y < 38; y += 7) { p.line(4, y, 13, y + 5, '#8e5f34'); p.line(13, y, 4, y + 5, '#8e5f34'); }
+    p.rect(2, 10, 14, 3, '#a06c3c'); p.rect(2, 12, 14, 1, '#6e4726');
+    p.poly([[1, 10], [9, 1], [17, 10]], (x, y) => (x < 9 ? '#b8432f' : '#8a3022'));
+    p.line(9, 1, 9, -4, '#3a2a1a'); p.rect(10, 0, 5, 3, '#2f6fd1'); p.rect(10, 1, 5, 1, '#f1d36a');
+    p.outline('#1c120b');
+    return { c: p.canvas(), ax: 9, ay: 38 };
+  })();
   S.buildingPreview = type => S.buildings[type].c.toDataURL();
 })();

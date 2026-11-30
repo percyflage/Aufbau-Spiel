@@ -27,7 +27,7 @@ G.CFG = {
   DEER_MAX: 8,           // Wild auf der Insel
   DEER_RESPAWN: 40,      // Sekunden bis neues Wild erscheint
   BIRTH_INTERVAL: 20,    // Sekunden zwischen zwei neuen Bewohnern
-  MAX_POP: 40,           // Obergrenze Bevölkerung
+  UPGRADE_TIME: 16,      // Sekunden Bauzeit für eine Ausbaustufe
   REFUND: 0.5,           // Anteil der Baukosten beim Abriss fertiger Gebäude
 };
 
@@ -58,31 +58,33 @@ G.BUILD_CATS = {
 
 // Gebäude-Definitionen. job = Beruf des Bewohners (Logik in entities.js -> JOBS)
 G.BUILDINGS = {
-  hq: { name: 'Hauptquartier', size: 2, sight: 7, buildable: false, storage: true },
+  hq: { name: 'Hauptquartier', size: 2, sight: 7, buildable: false, storage: true,
+    // Ausbaustufen: cap = Platz pro Rohstoff, house = Wohnplätze, cost = Kosten für diese Stufe
+    levels: [{ cap: 40, house: 25 }, { cap: 80, house: 40, cost: { wood: 12, stone: 8 } }, { cap: 120, house: 55, cost: { wood: 20, stone: 15 } }] },
   lumberjack: {
     name: 'Holzfällerhütte', cat: 'material', desc: 'Ein Holzfäller fällt Bäume in der Nähe und liefert Holz.',
     size: 1, sight: 4, buildable: true, cost: { wood: 4, stone: 2 }, buildTime: 14,
-    job: 'woodcutter', jobName: 'Holzfäller', produces: 'wood', workRadius: 8, workTime: 4.5, restTime: 2.5,
+    job: 'woodcutter', jobName: 'Holzfäller', produces: 'wood', from: ['tree', 'Baum'], workRadius: 5, workTime: 4.5, restTime: 2.5,
   },
   forester: {
     name: 'Försterhaus', cat: 'material', desc: 'Ein Förster pflanzt neue Bäume, die mit der Zeit heranwachsen.',
     size: 1, sight: 4, buildable: true, cost: { wood: 4 }, buildTime: 12,
-    job: 'forester', jobName: 'Förster', produces: null, workRadius: 6, workTime: 3, restTime: 4,
+    job: 'forester', jobName: 'Förster', produces: null, from: ['sapling', 'Setzling'], workRadius: 4, workTime: 3, restTime: 4,
   },
   quarry: {
     name: 'Steinbruch', cat: 'material', desc: 'Ein Steinmetz schlägt Steine aus Felsen in der Nähe.',
     size: 1, sight: 4, buildable: true, cost: { wood: 5 }, buildTime: 15,
-    job: 'stonecutter', jobName: 'Steinmetz', produces: 'stone', workRadius: 7, workTime: 5, restTime: 3,
+    job: 'stonecutter', jobName: 'Steinmetz', produces: 'stone', from: ['rock', 'Fels'], workRadius: 4, workTime: 5, restTime: 3,
   },
   fisher: {
     name: 'Fischerhütte', cat: 'food', desc: 'Ein Fischer angelt an Ufern in der Nähe. Am besten an einem See bauen.',
     size: 1, sight: 4, buildable: true, cost: { wood: 4, stone: 1 }, buildTime: 13,
-    job: 'fisher', jobName: 'Fischer', produces: 'fish', workRadius: 6, workTime: 6, restTime: 3,
+    job: 'fisher', jobName: 'Fischer', produces: 'fish', from: ['water', 'Ufer'], workRadius: 4, workTime: 6, restTime: 3,
   },
   farm: {
     name: 'Getreidefarm', cat: 'food', desc: 'Ein Bauer legt rundherum Weizenfelder an und erntet sie. Lass Platz um die Farm frei.',
     size: 1, sight: 4, buildable: true, cost: { wood: 4, stone: 1 }, buildTime: 14,
-    job: 'farmer', jobName: 'Bauer', produces: 'wheat', workRadius: 2.5, maxFields: 6, workTime: 3.5, restTime: 2,
+    job: 'farmer', jobName: 'Bauer', produces: 'wheat', from: ['field', 'Feld'], workRadius: 2, maxFields: 6, workTime: 3.5, restTime: 2,
   },
   mill: {
     name: 'Windmühle', cat: 'food', desc: 'Der Müller mahlt Weizen zu Mehl. Träger bringen ihm den Weizen. Groß: braucht 2×2 Felder.',
@@ -97,12 +99,12 @@ G.BUILDINGS = {
   hunter: {
     name: 'Jagdhaus', cat: 'food', desc: 'Ein Jäger jagt Wild in der Umgebung und liefert Fleisch.',
     size: 1, sight: 5, buildable: true, cost: { wood: 4, stone: 1 }, buildTime: 12,
-    job: 'hunter', jobName: 'Jäger', produces: 'meat', workRadius: 10, workTime: 2.4, restTime: 4,
+    job: 'hunter', jobName: 'Jäger', produces: 'meat', from: ['deer', 'Wild'], workRadius: 7, workTime: 2.4, restTime: 4,
   },
   cowfarm: {
     name: 'Kuhfarm', cat: 'food', desc: 'Ein Hirte hält drei Kühe und melkt sie. Liefert Milch.',
     size: 1, sight: 4, buildable: true, cost: { wood: 5, stone: 2 }, buildTime: 15,
-    job: 'herder', jobName: 'Hirte', produces: 'milk', cows: 3, workRadius: 2.5, workTime: 4, restTime: 4,
+    job: 'herder', jobName: 'Hirte', produces: 'milk', from: ['cow', 'Kuh'], cows: 3, workRadius: 2, workTime: 4, restTime: 4,
   },
   dairy: {
     name: 'Käserei', cat: 'food', desc: 'Ein Käser macht aus Milch Käse. Träger bringen ihm die Milch.',
@@ -112,6 +114,7 @@ G.BUILDINGS = {
   warehouse: {
     name: 'Lagerhaus', cat: 'logistics', desc: 'Weiteres Lager. Träger bringen Waren zum nächsten Lager, so werden die Wege kürzer.',
     size: 1, sight: 5, buildable: true, cost: { wood: 6, stone: 4 }, buildTime: 18, storage: true,
+    levels: [{ cap: 30, house: 10 }, { cap: 60, house: 15, cost: { wood: 8, stone: 6 } }, { cap: 90, house: 20, cost: { wood: 14, stone: 10 } }],
   },
   donkeyfarm: {
     name: 'Eselfarm', cat: 'logistics', desc: 'Züchtet aus 2 Weizen einen Esel. Esel tragen 2 Waren und sind schneller als Träger.',

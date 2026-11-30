@@ -93,9 +93,15 @@
   .srow b { font-variant-numeric: tabular-nums; text-align: right; } .srow small { font-size: 13px; opacity: .8; }
   .srow .wait { color: var(--gold); text-align: right; }
   .snote { font-size: 13px; opacity: .8; margin: 10px 0 0; }
+  .recipe { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; font-size: 15px; font-weight: 700; }
+  .recipe i { font-style: normal; opacity: .7; margin: 0 2px; } .rtime { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; font-weight: 400; }
+  .card .recipe { margin: 2px 0; } .bad { color: #ff7a6a; } .okn { color: #a8f08a; }
+  #info .btn.up { margin-top: 10px; min-height: 46px; font-size: 16px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+  #info .btn.up .cost { color: var(--paper); } #info .btn.up .cost.short { color: #ffd0c8; }
   #info .ihead { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; padding-right: 44px; }
   #info .ihead b { font-size: 21px; display: block; } #info .ihead small { font-size: 16px; opacity: .85; }
-  #info .row { font-size: 17px; margin: 4px 0; display: flex; align-items: center; gap: 6px; }
+  #info .row { font-size: 17px; margin: 5px 0; line-height: 1.5; } #info .row img.ico { margin-right: 3px; }
+  .costrow { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; } .costrow small { margin-right: 6px; }
 
   #banner { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.5); }
   #banner .panel { padding: 22px; text-align: center; max-width: min(380px, calc(100vw - 32px)); }

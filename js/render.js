@@ -90,6 +90,9 @@
       if (b.type === 'hq') drawFlag(tx + S.flagTop[0], ty + S.flagTop[1]);
       if (b.type === 'mill') drawBlades(tx + S.millHub[0], ty + S.millHub[1], b.angle);
       if (b.type !== 'hq' && b.workerHome && b.worker && b.worker.hidden) drawSmoke(b, tx, ty);
+      if (b.level >= 2) { const [ax, ay] = W.toWorld(b.x + b.size + 0.05, b.y + 0.15); spr(S.annex, ax, ay); }
+      if (b.level >= 3) { const [ax, ay] = W.toWorld(b.x + b.size + 0.35, b.y - 0.3); spr(S.tower, ax, ay); }
+      if (b.upgrading) bar(tx, ty - S.buildings[b.type].ay - 6, b.upProgress);
       return;
     }
     const st2 = S.sites[b.size], p = b.progress;
@@ -153,10 +156,40 @@
     }
   }
 
-  function radiusEllipse(cx, cy, r, col) {
-    const [wx, wy] = W.toWorld(cx, cy);
-    ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.ellipse(wx, wy, r * 16 * Math.SQRT2, r * 8 * Math.SQRT2, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  function bar(x, y, p) {
+    const bx = Math.round(x - 12), by = Math.round(y);
+    ctx.fillStyle = '#1a120c'; ctx.fillRect(bx - 1, by - 1, 26, 5);
+    ctx.fillStyle = '#4a3a2a'; ctx.fillRect(bx, by, 24, 3);
+    ctx.fillStyle = '#f2c94c'; ctx.fillRect(bx, by, Math.round(24 * p), 3);
+  }
+  // Arbeitsbereich als eckiges Feld-Quadrat (auf der Karte eine Raute)
+  function rangeArea(x, y, size, R, fill, line) {
+    const x0 = Math.max(0, x - R), y0 = Math.max(0, y - R), x1 = Math.min(W.N, x + size + R), y1 = Math.min(W.N, y + size + R);
+    const pts = [W.toWorld(x0, y0), W.toWorld(x1, y0), W.toWorld(x1, y1), W.toWorld(x0, y1)];
+    ctx.save();
+    ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.setLineDash([4, 2]); ctx.stroke();
+    ctx.restore();
+  }
+  // Warnblase über einem Gebäude (z. B. keine Bäume in Reichweite)
+  const SOURCE_ICON = { tree: 'tree', rock: 'rock', water: 'water', deer: 'deer', cow: 'cow', sapling: 'sapling', field: 'field' };
+  function drawAlert(b) {
+    const def = G.BUILDINGS[b.type], kind = b.storeFull && b.out > 0 ? 'storefull' : b.alert;
+    if (!kind || b.state !== 'done') return;
+    const ic = kind === 'none' ? SOURCE_ICON[def.from && def.from[0]] : kind === 'input' ? def.input : kind === 'worker' ? 'resident'
+      : kind === 'storefull' ? 'storage' : (def.produces === 'donkey' ? 'donkey' : def.produces);
+    const [tx, ty] = W.tileTop(b.x, b.y), sp = S.buildings[b.type];
+    const x = Math.round(tx - 10), y = Math.round(ty - sp.ay - 20 + Math.sin(st.time * 3) * 1.5);
+    ctx.drawImage(S.bubble, x, y);
+    const img = S.iconImg[ic]; if (img && img.complete) ctx.drawImage(img, x + 3, y + 2);
+    ctx.fillStyle = '#d02c20';
+    if (kind === 'none') for (let i = 0; i < 10; i++) { ctx.fillRect(x + 5 + i, y + 4 + i, 2, 1); ctx.fillRect(x + 14 - i, y + 4 + i, 2, 1); }
+    else { // ! oder ? in der Ecke
+      ctx.fillRect(x + 14, y + 10, 5, 8); ctx.fillStyle = '#ffffff';
+      if (kind === 'full' || kind === 'storefull') { ctx.fillRect(x + 16, y + 11, 1, 4); ctx.fillRect(x + 16, y + 16, 1, 1); }
+      else { ctx.fillRect(x + 15, y + 11, 3, 1); ctx.fillRect(x + 17, y + 12, 1, 1); ctx.fillRect(x + 16, y + 13, 1, 2); ctx.fillRect(x + 16, y + 16, 1, 1); }
+    }
   }
 
   const selDia = { 1: S.diamond('#ffe066', 1), 2: S.diamond('#ffe066', 2) };
@@ -181,7 +214,7 @@
       const [tx, ty] = W.tileTop(sel.x, sel.y), d = selDia[sel.size];
       ctx.drawImage(d, Math.round(tx - d.width / 2), Math.round(ty));
       const def = G.BUILDINGS[sel.type];
-      if (def.workRadius) radiusEllipse(...G.buildingCenter(sel), def.workRadius, 'rgba(255,230,120,0.8)');
+      if (def.workRadius) rangeArea(sel.x, sel.y, sel.size, def.workRadius, 'rgba(255,230,120,0.10)', 'rgba(255,230,120,0.9)');
     }
     const rd = G.ui && G.ui.road;
     if (rd) { // Straßen-Vorschau
@@ -205,7 +238,7 @@
       const sz = G.BUILDINGS[pl.type].size, dd = (pl.valid ? okDias : badDias)[sz];
       ctx.drawImage(dd, Math.round(tx - dd.width / 2), Math.round(ty));
       const def = G.BUILDINGS[pl.type];
-      if (def.workRadius) radiusEllipse(pl.x + sz / 2, pl.y + sz / 2, def.workRadius, 'rgba(160,255,150,0.8)');
+      if (def.workRadius) rangeArea(pl.x, pl.y, sz, def.workRadius, 'rgba(160,255,150,0.12)', 'rgba(160,255,150,0.9)');
     }
 
     // Objekte nach Tiefe sortieren
@@ -221,6 +254,7 @@
       const [tx, ty] = W.tileTop(pl.x, pl.y);
       ctx.globalAlpha = 0.6; spr(S.buildings[pl.type], tx, ty); ctx.globalAlpha = 1;
     }
+    for (const b of st.buildings) if (W.explored[W.idx(b.x, b.y)]) drawAlert(b);
     for (const p of st.particles) {
       ctx.globalAlpha = Math.min(1, p.life / p.max * 2); ctx.fillStyle = p.col;
       ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);

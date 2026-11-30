@@ -46,6 +46,13 @@ Jedes Gebäude wird von einem Handwerker gebaut (Fundament → Gerüst → Haus)
 | Eselfarm         | 5 Holz, 2 Stein | Eselzüchter| züchtet aus 2 Weizen einen Esel (max. 10) |
 | Straße           | kostenlos       | –          | Figuren laufen darauf 1,8× so schnell |
 
+**Arbeitsbereich:** Jede Hütte arbeitet in einem eckigen Feld-Quadrat rund um sich (beim Platzieren grün eingezeichnet, mit Anzahl der Bäume/Felsen/… im Bereich).
+**Warnsymbole** über Gebäuden: durchgestrichene Quelle = nichts mehr in Reichweite, „?“ = Zutat oder Arbeiter fehlt, „!“ = voll bzw. Lager voll.
+**Rezepte:** Baumenü und Infofenster zeigen, woraus etwas wird (z. B. 1× Mehl → 1× Brot) und wie lange es dauert.
+
+**Lager ausbauen:** Hauptquartier und Lagerhäuser haben 3 Stufen. Jede Stufe erhöht den Platz pro Rohstoff und die Wohnplätze
+(HQ: 40/80/120 Platz, 25/40/55 Wohnplätze; Lagerhaus: 30/60/90 Platz, 10/15/20 Wohnplätze). Ist das Lager voll, bleiben Waren an den Betrieben liegen.
+
 Im Baumenü sind die Gebäude in drei Kategorien sortiert: **Baumaterial**, **Nahrung**, **Lager & Transport**.
 
 **Träger wie bei Siedler:** Fertige Waren bleiben am Betrieb liegen (max. 6). Freie Bewohner holen sie als Träger ab und bringen sie
@@ -57,7 +64,7 @@ Die obere Leiste zeigt Holz, Stein und die Summe der essbaren Nahrung; Antippen 
 
 **Essen & Bevölkerung:** Arbeiter essen, wenn sie hungrig werden, zuerst das sättigendste Essen:
 Brot 2,5 min, Käse 2 min, Fleisch 1,7 min, Fisch 1 min. Ohne Essen arbeiten sie 1,6× langsamer.
-Liegt genug Nahrung im Lager (in Brot gerechnet: halb so viel wie Arbeiter + 3), kommt alle 20 s ein neuer Bewohner (max. 40).
+Liegt genug Nahrung im Lager (in Brot gerechnet: halb so viel wie Arbeiter + 3), kommt alle 20 s ein neuer Bewohner – bis die Wohnplätze voll sind.
 
 **Abriss:** Baustellen geben die vollen Kosten zurück, fertige Gebäude die Hälfte. Der Arbeiter kehrt als freier Bewohner ins Hauptquartier zurück, die Felder einer Farm verschwinden.
 

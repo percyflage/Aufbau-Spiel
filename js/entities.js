@@ -6,7 +6,8 @@
     buildings: [], units: [], animals: [], particles: [], floaters: [],
     stats: { planted: 0, roads: 0, born: 0, eaten: 0, donkey: 0 }, birthT: 0, deerT: 0, dispatchT: 0, time: 0, nextId: 1, selected: null,
   });
-  for (const k in G.RESOURCES) { st.res[k] = G.RESOURCES[k].start; st.resRes[k] = 0; st.stats[k] = 0; }
+  st.resInc = {};
+  for (const k in G.RESOURCES) { st.res[k] = G.RESOURCES[k].start; st.resRes[k] = 0; st.resInc[k] = 0; st.stats[k] = 0; }
   const FOODS = Object.keys(G.RESOURCES).filter(k => G.RESOURCES[k].food);
 
   // ---------- Gebäude ----------
@@ -29,7 +30,7 @@
     const def = G.BUILDINGS[type];
     const b = { id: st.nextId++, type, x, y, size: def.size, state, progress: state === 'done' ? 1 : 0,
       builder: null, worker: null, workerHome: false, produced: 0, status: '',
-      out: 0, outRes: 0, inn: 0, innInc: 0, idle: 0, donk: 0, angle: 0, working: false };
+      out: 0, outRes: 0, inn: 0, innInc: 0, idle: 0, donk: 0, angle: 0, working: false, level: 1, alert: null };
     for (let j = 0; j < def.size; j++) for (let i = 0; i < def.size; i++) {
       W.buildingAt[W.idx(x + i, y + j)] = b.id; W.nature.delete(W.idx(x + i, y + j));
     }
@@ -73,6 +74,12 @@
   G.buildingCenter = center;
   const isFrontTile = (x, y) => st.buildings.some(b => { const [fx, fy] = frontTile(b); return fx === x && fy === y; });
   const alive = b => st.buildings.includes(b);
+  // Arbeitsbereich: eckiges Feld-Quadrat rund um das Gebäude
+  const inRange = (b, x, y, R = G.BUILDINGS[b.type].workRadius) => x >= b.x - R && x < b.x + b.size + R && y >= b.y - R && y < b.y + b.size + R;
+  const rangeTiles = function* (b, R = G.BUILDINGS[b.type].workRadius) {
+    for (let y = b.y - R; y < b.y + b.size + R; y++) for (let x = b.x - R; x < b.x + b.size + R; x++) if (W.inside(x, y)) yield [x, y];
+  };
+  G.inRange = inRange;
   const dist = (a, b) => { const [ax, ay] = center(a), [bx, by] = center(b); return Math.hypot(ax - bx, ay - by); };
 
   // ---------- Figuren ----------
@@ -118,6 +125,23 @@
   // ---------- Lager (Hauptquartier & Lagerhäuser) ----------
   const storages = () => st.buildings.filter(b => G.BUILDINGS[b.type].storage && b.state === 'done');
   const nearestStorage = (b, test = () => true) => storages().filter(test).sort((a, c) => dist(a, b) - dist(c, b))[0];
+  const lvl = b => G.BUILDINGS[b.type].levels[b.level - 1];
+  G.storageLevel = lvl;
+  G.capacity = () => storages().reduce((a, b) => a + lvl(b).cap, 0);
+  G.popCap = () => storages().reduce((a, b) => a + lvl(b).house, 0);
+  const storeRoom = k => G.capacity() - st.res[k] - st.resInc[k];
+  G.storeRoom = storeRoom;
+  // Lager ausbauen: Kosten zahlen, dann baut ein Handwerker die nächste Stufe
+  G.canUpgrade = b => { const d = G.BUILDINGS[b.type]; return d.levels && b.state === 'done' && !b.upgrading && b.level < d.levels.length; };
+  G.upgradeStorage = function (b) {
+    if (!G.canUpgrade(b)) return false;
+    const cost = G.BUILDINGS[b.type].levels[b.level].cost;
+    if (!Object.entries(cost).every(([k, v]) => avail(k) >= v)) return false;
+    for (const [k, v] of Object.entries(cost)) st.res[k] -= v;
+    b.upgrading = true; b.upProgress = 0; b.builder = null; b.status = 'Wartet auf einen Handwerker';
+    G.sfx('place'); dust(b, 10);
+    return true;
+  };
   G.freeResidents = () => storages().reduce((a, b) => a + b.idle, 0);
   G.freeDonkeys = () => storages().reduce((a, b) => a + b.donk, 0);
   G.totalDonkeys = () => G.freeDonkeys() + st.units.filter(u => u.kind === 'donkey').length;
@@ -162,6 +186,16 @@
     const before = Math.floor(u.timer / 0.45);
     u.timer += dt;
     if (Math.floor(u.timer / 0.45) !== before && before % 2 === 1) { G.sfx('hammer'); dust(b, 3); }
+    if (b.upgrading) {
+      b.status = 'Wird ausgebaut';
+      b.upProgress = Math.min(1, b.upProgress + dt / CFG.UPGRADE_TIME);
+      if (b.upProgress >= 1) {
+        b.level++; b.upgrading = false; b.builder = null; u.site = null; b.status = '';
+        G.sfx('done'); dust(b, 16); floatText(b, `Stufe ${b.level}!`, '#ffe38a');
+        goStore(u, b);
+      }
+      return;
+    }
     b.progress = Math.min(1, b.progress + dt / G.BUILDINGS[b.type].buildTime);
     if (b.progress >= 1) {
       const def = G.BUILDINGS[b.type];
@@ -213,8 +247,9 @@
     if (!walkTo(u, fx, fy, null, () => pickUp(u))) { removeUnit(u); return true; }
     if (useDonkey) home.donk--; else home.idle--;
     if (src.store) st.resRes[k] += n; else src.b.outRes += n;
-    if (dst.b && !G.BUILDINGS[dst.b.type].storage) dst.b.innInc += n;
-    u.task = { src, dst, k, n };
+    const toStore = !!(dst.b && G.BUILDINGS[dst.b.type].storage);
+    if (toStore) st.resInc[k] += n; else if (dst.b) dst.b.innInc += n;
+    u.task = { src, dst, k, n, toStore };
     return true;
   }
   function pickUp(u) {
@@ -222,7 +257,11 @@
     let got = 0;
     if (src.store) { st.resRes[k] = Math.max(0, st.resRes[k] - n); got = Math.min(n, st.res[k]); st.res[k] -= got; }
     else if (alive(src.b)) { src.b.outRes = Math.max(0, src.b.outRes - n); got = Math.min(n, src.b.out); src.b.out -= got; }
-    if (!got) { if (dst.b && alive(dst.b)) dst.b.innInc = Math.max(0, dst.b.innInc - n); return goStore(u, src.b); }
+    if (!got) {
+      if (u.task.toStore) st.resInc[k] = Math.max(0, st.resInc[k] - n);
+      else if (dst.b && alive(dst.b)) dst.b.innInc = Math.max(0, dst.b.innInc - n);
+      return goStore(u, src.b);
+    }
     u.carry = k; u.load = got;
     deliverTo(u, dst.b);
   }
@@ -234,7 +273,11 @@
   function drop(u, b) {
     const { k, n } = u.task, got = u.load;
     if (!alive(b)) return deliverTo(u, null);
-    if (G.BUILDINGS[b.type].storage) { st.res[k] += got; if (u.task.dst.b && u.task.dst.b !== b && alive(u.task.dst.b)) u.task.dst.b.innInc = Math.max(0, u.task.dst.b.innInc - n); }
+    if (G.BUILDINGS[b.type].storage) {
+      st.res[k] += got;
+      if (u.task.toStore) st.resInc[k] = Math.max(0, st.resInc[k] - n);
+      else if (u.task.dst.b && alive(u.task.dst.b)) u.task.dst.b.innInc = Math.max(0, u.task.dst.b.innInc - n);
+    }
     else { b.inn += got; b.innInc = Math.max(0, b.innInc - n); }
     G.sfx('click');
     goStore(u, b);
@@ -252,19 +295,21 @@
     for (const p of st.buildings) {
       const k = G.BUILDINGS[p.type].produces, n = p.out - p.outRes;
       if (!k || k === 'donkey' || n <= 0) continue;
+      const room = storeRoom(k);
+      p.storeFull = room <= 0; if (p.storeFull) continue;
       const s = nearestStorage(p); if (!s) continue;
-      if (!startTransport({ b: p, store: false, n }, { b: s }, k, 99)) return;
+      if (!startTransport({ b: p, store: false, n }, { b: s }, k, room)) return;
     }
   }
 
   // ---------- Berufe ----------
   function nearestNature(b, test) {
-    const [cx, cy] = center(b), R = G.BUILDINGS[b.type].workRadius;
+    const [cx, cy] = center(b);
     let best = null, bd = Infinity;
     for (const n of W.nature.values()) {
-      if (n.reserved || !test(n)) continue;
+      if (n.reserved || !test(n) || !inRange(b, n.x, n.y)) continue;
       const d = Math.hypot(n.x + 0.5 - cx, n.y + 0.5 - cy);
-      if (d <= R && d < bd) { bd = d; best = n; }
+      if (d < bd) { bd = d; best = n; }
     }
     return best;
   }
@@ -279,11 +324,11 @@
     return best && { tile: best, end: [best[0] + 0.5 + (x - best[0]) * 0.35, best[1] + 0.5 + (y - best[1]) * 0.35] };
   }
   const nearestAnimal = (b, test) => {
-    const [cx, cy] = center(b), R = G.BUILDINGS[b.type].workRadius;
+    const [cx, cy] = center(b);
     let best = null, bd = Infinity;
     for (const a of st.animals) {
-      if (a.reserved || a.dead || !test(a)) continue;
-      const d = Math.hypot(a.x - cx, a.y - cy); if (d <= R && d < bd) { bd = d; best = a; }
+      if (a.reserved || a.dead || !test(a) || !inRange(b, Math.floor(a.x), Math.floor(a.y))) continue;
+      const d = Math.hypot(a.x - cx, a.y - cy); if (d < bd) { bd = d; best = a; }
     }
     return best;
   };
@@ -307,14 +352,14 @@
       action: 'fish', step: 1.2, sfx: null,
       text: { rest: 'Fischer ruht sich aus', go: 'Geht zum Ufer', work: 'Angelt', back: 'Bringt Fisch nach Hause', none: 'Kein Ufer in Reichweite' },
       find(b) {
-        const [cx, cy] = center(b), R = G.BUILDINGS[b.type].workRadius, taken = new Set(st.units.filter(o => o.target && o.kind === 'fisher').map(o => o.target.key));
+        const [cx, cy] = center(b), taken = new Set(st.units.filter(o => o.target && o.kind === 'fisher').map(o => o.target.key));
         let best = null, bd = Infinity;
-        for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
+        for (const [x, y] of rangeTiles(b)) {
           if (!W.walkable(x, y) || taken.has(W.idx(x, y))) continue;
           const wt = [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([dx, dy]) => [x + dx, y + dy]).find(([wx, wy]) => W.isWater(wx, wy));
           if (!wt) continue;
           const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) + (W.lakeCenter && Math.hypot(wt[0] - W.lakeCenter[0], wt[1] - W.lakeCenter[1]) < 5 ? -1 : 0);
-          if (d <= R && d < bd) { bd = d; best = { x, y, key: W.idx(x, y), water: wt }; }
+          if (d < bd) { bd = d; best = { x, y, key: W.idx(x, y), water: wt }; }
         }
         return best;
       },
@@ -327,10 +372,10 @@
       action: 'dig', step: 0.5, sfx: 'dig',
       text: { rest: 'Förster ruht sich aus', go: 'Sucht einen Platz für einen Baum', work: 'Pflanzt einen Baum', back: 'Geht nach Hause', none: 'Kein freier Platz in Reichweite' },
       find(b) {
-        const [cx, cy] = center(b), R = G.BUILDINGS[b.type].workRadius, opts = [];
-        for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
+        const [cx, cy] = center(b), opts = [];
+        for (const [x, y] of rangeTiles(b)) {
           const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
-          if (d > R || d < 1.5 || !plantable(x, y)) continue;
+          if (d < 1.5 || !plantable(x, y)) continue;
           let trees = 0; // lieber neben bestehendem Wald pflanzen
           for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (W.nature.get(W.idx(x + i, y + j))?.kind === 'tree') trees++;
           opts.push({ x, y, score: d * 0.4 - trees + Math.random() * 2.5 });
@@ -361,10 +406,10 @@
         if (stub) return { task: 'sow', n: stub, x: stub.x, y: stub.y };
         const all = [...W.nature.values()].filter(n => n.kind === 'field' && n.owner === b.id).length;
         if (all >= G.BUILDINGS[b.type].maxFields) return null;
-        const R = G.BUILDINGS[b.type].workRadius, opts = [];
-        for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
+        const opts = [];
+        for (const [x, y] of rangeTiles(b)) {
           const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
-          if (d <= R && fieldFree(x, y)) opts.push({ task: 'sow', n: null, x, y, d: d + Math.random() * 0.3 });
+          if (fieldFree(x, y)) opts.push({ task: 'sow', n: null, x, y, d: d + Math.random() * 0.3 });
         }
         return opts.sort((a, c) => a.d - c.d)[0] || null;
       },
@@ -410,6 +455,20 @@
     cheesemaker: { processor: true, text: { rest: 'Käser wartet', work: 'Macht Käse', none: 'Wartet auf Milch' } },
     breeder: { processor: true, text: { rest: 'Eselzüchter wartet', work: 'Zieht einen Esel groß', none: 'Wartet auf 2 Weizen' } },
   });
+  // Wie viele nutzbare Quellen liegen im Bereich? (für Bauvorschau und Infofenster)
+  G.countSources = function (type, x, y) {
+    const def = G.BUILDINGS[type], b = { x, y, size: def.size, type };
+    if (!def.from) return null;
+    const k = def.from[0];
+    let n = 0;
+    if (k === 'tree') for (const t of W.nature.values()) { if (t.kind === 'tree' && (t.state === 'tree' || t.state === 'young' || t.state === 'sapling') && inRange(b, t.x, t.y)) n++; }
+    else if (k === 'rock') { for (const t of W.nature.values()) if (t.kind === 'rock' && inRange(b, t.x, t.y)) n += t.amount; }
+    else if (k === 'deer') n = st.animals.filter(a => a.kind === 'deer' && !a.dead && inRange(b, Math.floor(a.x), Math.floor(a.y))).length;
+    else if (k === 'water') { for (const [tx, ty] of rangeTiles(b)) if (W.walkable(tx, ty) && [[1, 0], [0, 1], [-1, 0], [0, -1]].some(([dx, dy]) => W.isWater(tx + dx, ty + dy))) n++; }
+    else if (k === 'sapling' || k === 'field') { for (const [tx, ty] of rangeTiles(b)) if (k === 'sapling' ? plantable(tx, ty) : fieldFree(tx, ty)) n++; }
+    else if (k === 'cow') n = def.cows;
+    return n;
+  };
   function fieldFree(x, y) {
     const i = W.idx(x, y);
     return W.inside(x, y) && W.tiles[i] === 2 && W.buildingAt[i] < 0 && !W.road[i] && !W.nature.has(i) && !isFrontTile(x, y);
@@ -428,9 +487,10 @@
     if (u.job === 'rest') {
       u.timer -= dt; if (u.timer > 0) return;
       eat(u);
-      if (def.produces && b.out >= CFG.OUT_MAX) { b.status = 'Voll – wartet auf Träger'; u.timer = 2; return; }
+      if (def.produces && b.out >= CFG.OUT_MAX) { b.status = 'Voll – wartet auf Träger'; b.alert = 'full'; u.timer = 2; return; }
       const t = job.find(b, u);
-      if (!t) { b.status = job.text.none; u.timer = 3; return; }
+      if (!t) { b.status = job.text.none; b.alert = 'none'; u.timer = 3; return; }
+      b.alert = null;
       const spot = job.stand ? job.stand(u, t) : spotNextTo(u, t.x, t.y);
       if (!spot) { u.timer = 2; return; }
       (t.n || t).reserved = true; u.target = t;
@@ -469,9 +529,10 @@
     if (u.job === 'rest') {
       u.timer -= dt; if (u.timer > 0) return;
       eat(u);
-      if (def.produces === 'donkey' && G.totalDonkeys() >= CFG.MAX_DONKEYS) { b.status = `Genug Esel (${CFG.MAX_DONKEYS})`; u.timer = 3; return; }
-      if (b.out >= CFG.OUT_MAX) { b.status = 'Voll – wartet auf Träger'; u.timer = 2; return; }
-      if (b.inn < need) { b.status = job.text.none; u.timer = 1; return; }
+      if (def.produces === 'donkey' && G.totalDonkeys() >= CFG.MAX_DONKEYS) { b.status = `Genug Esel (${CFG.MAX_DONKEYS})`; b.alert = 'full'; u.timer = 3; return; }
+      if (b.out >= CFG.OUT_MAX) { b.status = 'Voll – wartet auf Träger'; b.alert = 'full'; u.timer = 2; return; }
+      if (b.inn < need) { b.status = job.text.none; b.alert = 'input'; u.timer = 1; return; }
+      b.alert = null;
       b.inn -= need; u.job = 'work'; u.timer = def.workTime * hungerF(u); b.working = true;
       b.status = job.text.work + (hungry(u) ? ' (hungrig)' : '');
     } else if (u.job === 'work') {
@@ -547,7 +608,7 @@
   function updatePopulation(dt) {
     st.birthT += dt; if (st.birthT < CFG.BIRTH_INTERVAL) return;
     st.birthT = 0;
-    if (G.population() >= CFG.MAX_POP || G.foodUnits() < G.birthNeed()) return;
+    if (G.population() >= G.popCap() || G.foodUnits() < G.birthNeed()) return;
     let need = CFG.BIRTH_BREAD * CFG.MEAL_INTERVAL; // billigste Nahrung zuerst verbrauchen
     for (const k of FOODS.slice().sort((a, c) => G.RESOURCES[a].food - G.RESOURCES[c].food))
       while (need > 0 && avail(k) > 0) { st.res[k]--; need -= G.RESOURCES[k].food; }
@@ -639,7 +700,10 @@
       if (b.state === 'site' && !b.builder && st.builders > 0) assignBuilder(b);
       else if (b.state === 'site' && !b.builder) b.status = 'Wartet auf einen Handwerker';
       const def = G.BUILDINGS[b.type];
-      if (b.state === 'done' && def.job && !b.worker && !assignResident(b)) b.status = 'Kein freier Bewohner';
+      if (b.state === 'done' && def.job && !b.worker) {
+        if (assignResident(b)) b.alert = null; else { b.status = 'Kein freier Bewohner'; b.alert = 'worker'; }
+      }
+      if (b.upgrading && !b.builder && st.builders > 0) assignBuilder(b);
     }
     st.dispatchT += dt;
     if (st.dispatchT > 0.25) { st.dispatchT = 0; dispatch(); }

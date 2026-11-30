@@ -7,6 +7,19 @@
   const icon = (name, cls = 'ico') => `<img class="${cls}" src="${S.icons[name]}" alt="">`;
   const costHtml = cost => Object.entries(cost).map(([k, v]) =>
     `<span class="cost ${G.available(k) >= v ? '' : 'short'}">${icon(k)}${v}</span>`).join('');
+  const fmtS = t => `${Math.round(t * 10) / 10} s`.replace('.', ',');
+  const SRC = { tree: 'Bäume', rock: 'Stein in Felsen', water: 'Uferfelder', deer: 'Wild', sapling: 'freie Felder zum Pflanzen', field: 'freie Felder für Äcker', cow: 'Kühe (kommen mit)' };
+  // Rezept-Zeile: was wird woraus gemacht und wie lange dauert es
+  function recipeHtml(def) {
+    if (!def.job) return '';
+    const out = def.produces === 'donkey' ? icon('donkey') : def.produces ? icon(def.produces) : icon('tree');
+    let h = '<span class="recipe">';
+    if (def.input) h += `${def.inputPer || 1}× ${icon(def.input)} <i>→</i> 1× ${out}`;
+    else h += `${icon(def.from[0])} <i>→</i> 1× ${out}`;
+    h += ` <span class="rtime">${icon('clock')}${fmtS(def.workTime)}${def.input ? '' : ' + Weg'}</span></span>`;
+    return h;
+  }
+  ui.recipeHtml = recipeHtml;
   const show = (el, on) => {
     el.classList.toggle('hidden', !on);
     document.body.classList.toggle('sheet-open', ['buildMenu', 'info', 'placeBar', 'store'].some(id => !$(id).classList.contains('hidden')));
@@ -30,7 +43,7 @@
   function fillStore() {
     const row = k => {
       const r = G.RESOURCES[k], w = G.waiting(k);
-      return `<div class="srow">${icon(k)}<span class="sname">${r.name}${r.food ? ` <small>sättigt ${Math.round(r.food / 60 * 10) / 10} min</small>` : ''}</span><b>${st.res[k]}</b>${w ? `<small class="wait">+${w} an Betrieben</small>` : '<small class="wait"></small>'}</div>`;
+      return `<div class="srow">${icon(k)}<span class="sname">${r.name}${r.food ? ` <small>sättigt ${Math.round(r.food / 60 * 10) / 10} min</small>` : ''}</span><b>${st.res[k]}<small> / ${G.capacity()}</small></b>${w ? `<small class="wait">+${w} an Betrieben</small>` : '<small class="wait"></small>'}</div>`;
     };
     const keys = c => Object.keys(G.RESOURCES).filter(k => G.RESOURCES[k].cat === c);
     let h = '';
@@ -41,6 +54,7 @@
         h += `<div class="ssub">Zutaten</div>` + keys(c).filter(k => !G.RESOURCES[k].food).map(row).join('');
       } else h += keys(c).map(row).join('');
     }
+    h = `<p class="snote" style="margin:0 0 6px">Platz pro Rohstoff: <b>${G.capacity()}</b> – mehr durch Ausbau im Hauptquartier oder durch Lagerhäuser.</p>` + h;
     h += `<p class="snote">„An Betrieben“ = fertige Waren, die noch auf einen Träger warten. Erst im Lager sind sie nutzbar.</p>`;
     if (store._h !== h) { $('storeBody').innerHTML = h; store._h = h; }
   }
@@ -75,7 +89,7 @@
       if (!def.buildable || def.cat !== ui.tab) continue;
       const ok = G.canAfford(type), c = document.createElement('button');
       c.className = 'card' + (ok ? '' : ' disabled');
-      c.innerHTML = `<img class="prev" src="${S.buildingPreview(type)}" alt=""><div class="ctext"><b>${def.name}</b><small>${def.desc}</small><div>${costHtml(def.cost)}</div></div>`;
+      c.innerHTML = `<img class="prev" src="${S.buildingPreview(type)}" alt=""><div class="ctext"><b>${def.name}</b><small>${def.desc}</small>${recipeHtml(def)}<div class="costrow"><small>Kosten:</small>${costHtml(def.cost)}</div></div>`;
       c.onclick = () => { if (!ok) { G.sfx('error'); return; } G.sfx('click'); show(menu, false); startPlacing(type); };
       cards.appendChild(c);
     }
@@ -132,6 +146,10 @@
   function setPlace(x, y) {
     const p = ui.placing; p.x = x; p.y = y; p.valid = G.canPlace(p.type, x, y);
     $('placeOk').disabled = !p.valid;
+    const def = G.BUILDINGS[p.type], n = G.countSources(p.type, x, y);
+    if (n == null) return;
+    hint.innerHTML = (p.valid ? '' : 'Hier kann nicht gebaut werden. ') +
+      `Im Bereich: <b class="${n ? 'okn' : 'bad'}">${n} ${SRC[def.from[0]]}</b>${n ? '' : ' – hier hätte die Hütte nichts zu tun!'}`;
   }
   function confirmPlace() {
     const p = ui.placing; if (!p) return;
@@ -200,16 +218,22 @@
     const b = st.selected; if (!b || info.classList.contains('hidden')) return;
     const def = G.BUILDINGS[b.type];
     let h = `<div class="ihead"><img class="prev" src="${S.buildingPreview(b.type)}" alt=""><div><b>${def.name}</b>`;
-    if (b.type === 'hq') {
-      h += `<small>Herz deiner Siedlung und Hauptlager. Freie Bewohner arbeiten als Träger.</small></div></div>
-        <div class="row">${icon('resident')} Freie Träger hier: <b>${b.idle}</b> &nbsp; ${icon('donkey')} Esel: <b>${b.donk}</b></div>
-        <div class="row">${icon('builder')} Freie Handwerker: <b>${st.builders}</b></div>
-        <div class="row">${icon('resident')} Bevölkerung: <b>${G.population()} / ${G.CFG.MAX_POP}</b></div>
-        <div class="row">${icon('food')} Nahrung: <b>${Math.floor(G.foodUnits())}</b> – neuer Bewohner ab <b>${G.birthNeed()}</b> <small>(in Brot gerechnet)</small></div>`;
+    if (def.storage && b.state === 'site') {
+      h += `<small>${b.status}</small></div></div><div class="bar"><i style="width:${Math.round(b.progress * 100)}%"></i></div><div class="row">Baufortschritt: <b>${Math.round(b.progress * 100)}%</b></div>`;
     } else if (def.storage) {
-      h += `<small>${b.state === 'site' ? b.status : 'Träger bringen Waren zum nächsten Lager.'}</small></div></div>`;
-      if (b.state === 'site') h += `<div class="bar"><i style="width:${Math.round(b.progress * 100)}%"></i></div><div class="row">Baufortschritt: <b>${Math.round(b.progress * 100)}%</b></div>`;
-      else h += `<div class="row">${icon('resident')} Freie Träger hier: <b>${b.idle}</b> &nbsp; ${icon('donkey')} Esel: <b>${b.donk}</b></div>`;
+      const L = G.storageLevel(b), N = def.levels[b.level];
+      h += `<small>${b.type === 'hq' ? 'Herz deiner Siedlung und Hauptlager.' : 'Zusätzliches Lager.'} Stufe ${b.level} von ${def.levels.length}</small></div></div>
+        <div class="row">${icon('storage')} Platz: <b>${L.cap}</b> pro Rohstoff &nbsp; ${icon('resident')} Wohnplätze: <b>${L.house}</b></div>
+        <div class="row">${icon('resident')} Freie Träger hier: <b>${b.idle}</b> &nbsp; ${icon('donkey')} Esel: <b>${b.donk}</b></div>`;
+      if (b.type === 'hq') h += `<div class="row">${icon('builder')} Freie Handwerker: <b>${st.builders}</b></div>
+        <div class="row">${icon('resident')} Bevölkerung: <b>${G.population()} / ${G.popCap()}</b></div>
+        <div class="row">${icon('food')} Nahrung: <b>${Math.floor(G.foodUnits())}</b> – neuer Bewohner ab <b>${G.birthNeed()}</b> <small>(in Brot gerechnet)</small></div>`;
+      if (b.upgrading) h += `<div class="bar"><i style="width:${Math.round(b.upProgress * 100)}%"></i></div><div class="row">${b.builder ? 'Wird ausgebaut' : 'Wartet auf einen Handwerker'}: <b>${Math.round(b.upProgress * 100)}%</b></div>`;
+      else if (N) {
+        const ok = Object.entries(N.cost).every(([k, v]) => G.available(k) >= v);
+        h += `<button class="btn ok up" id="infoUpgrade" ${ok ? '' : 'disabled'}>Ausbauen auf Stufe ${b.level + 1}: ${costHtml(N.cost)}</button>
+          <div class="row"><small>Danach: ${N.cap} Platz pro Rohstoff, ${N.house} Wohnplätze</small></div>`;
+      } else h += `<div class="row"><small>Höchste Stufe erreicht.</small></div>`;
     } else {
       h += `<small>${b.status || ''}</small></div></div>`;
       if (b.state === 'site') h += `<div class="bar"><i style="width:${Math.round(b.progress * 100)}%"></i></div><div class="row">Baufortschritt: <b>${Math.round(b.progress * 100)}%</b></div>`;
@@ -218,6 +242,8 @@
         if (def.produces === 'donkey') h += `<div class="row">${icon('donkey')} Gezüchtete Esel: <b>${b.produced}</b> &nbsp; (alle: ${G.totalDonkeys()} / ${G.CFG.MAX_DONKEYS})</div>`;
         else h += def.produces ? `<div class="row">${icon(def.produces)} Hergestellt: <b>${b.produced} ${G.RESOURCES[def.produces].name}</b></div>`
           : `<div class="row">${icon('forester')} Gepflanzte Bäume: <b>${b.produced}</b></div>`;
+        h += `<div class="row">${recipeHtml(def)}</div>`;
+        if (def.from && !def.input) { const n = G.countSources(b.type, b.x, b.y); h += `<div class="row">${icon(def.from[0])} Im Bereich: <b class="${n ? '' : 'bad'}">${n} ${SRC[def.from[0]]}</b></div>`; }
         if (def.input) h += `<div class="row">${icon(def.input)} Vorrat: <b>${b.inn} ${G.RESOURCES[def.input].name}</b>${b.innInc ? ` (+${b.innInc} unterwegs)` : ''}</div>`;
         if (def.produces && def.produces !== 'donkey') h += `<div class="row">${icon(def.produces)} Wartet auf Träger: <b>${b.out}</b> / ${G.CFG.OUT_MAX}</div>`;
         if (b.type === 'farm') h += `<div class="row">${icon('wheat')} Felder: <b>${[...W.nature.values()].filter(n => n.kind === 'field' && n.owner === b.id).length} / ${def.maxFields}</b></div>`;
@@ -227,9 +253,12 @@
         }
       }
     }
+    if (b.storeFull && b.out > 0) h += `<div class="row"><b class="bad">Lager voll!</b>&nbsp;Baue das Lager aus oder ein neues Lagerhaus.</div>`;
     if (b.type !== 'hq') h += `<button class="btn danger" id="infoDemolish">${info._confirm === b.id ? 'Sicher? Nochmal tippen' : 'Abreißen'}</button>`;
     if (info._h !== h) {
       $('infoBody').innerHTML = h; info._h = h;
+      const upb = $('infoUpgrade');
+      if (upb) upb.onclick = () => { if (G.upgradeStorage(b)) updateInfo(); else G.sfx('error'); };
       const btn = $('infoDemolish');
       if (btn) btn.onclick = () => {
         if (info._confirm === b.id) { info._confirm = null; G.demolishBuilding(b); closeInfo(); return; }
