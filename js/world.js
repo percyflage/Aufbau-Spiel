@@ -1,0 +1,144 @@
+// Karte: Inselgenerierung, Nebel des Krieges, Wegfindung, Gelände-Cache
+(function () {
+  const N = G.CFG.MAP_SIZE;
+  const W = (G.world = {
+    N,
+    tiles: new Uint8Array(N * N),     // 0 Wasser, 1 Sand, 2 Gras
+    variant: new Uint8Array(N * N),
+    explored: new Uint8Array(N * N),
+    nature: new Map(),                // idx -> {kind:'tree'|'rock'|'bush', ...}
+    buildingAt: new Int32Array(N * N).fill(-1),
+    fogDirty: true,
+  });
+  const OX = N * 16 + 16, OY = 16;
+  W.pxW = N * 32 + 32; W.pxH = N * 16 + 40;
+
+  W.idx = (x, y) => y * N + x;
+  W.inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+  W.isLand = (x, y) => W.inside(x, y) && W.tiles[W.idx(x, y)] > 0;
+  W.tileTop = (x, y) => [OX + (x - y) * 16, OY + (x + y) * 8];
+  W.toWorld = (fx, fy) => [OX + (fx - fy) * 16, OY + (fx + fy) * 8];
+  W.toTile = (wx, wy) => {
+    const ax = (wx - OX) / 16, ay = (wy - OY) / 8;
+    return [Math.floor((ax + ay) / 2), Math.floor((ay - ax) / 2)];
+  };
+
+  // ---------- Insel erzeugen ----------
+  function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+  function valueNoise(r, cells) {
+    const g = []; for (let i = 0; i < (cells + 1) ** 2; i++) g.push(r());
+    return (x, y) => { // x,y in 0..1
+      const fx = x * cells, fy = y * cells, ix = Math.min(cells - 1, Math.floor(fx)), iy = Math.min(cells - 1, Math.floor(fy));
+      const tx = fx - ix, ty = fy - iy, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      const at = (a, b) => g[b * (cells + 1) + a];
+      const top = at(ix, iy) * (1 - sx) + at(ix + 1, iy) * sx, bot = at(ix, iy + 1) * (1 - sx) + at(ix + 1, iy + 1) * sx;
+      return top * (1 - sy) + bot * sy;
+    };
+  }
+
+  W.generate = function () {
+    const r = rng(G.CFG.SEED), n1 = valueNoise(r, 5), n2 = valueNoise(r, 11), c = N / 2;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const d = Math.hypot((x + 0.5 - c) / (N * 0.42), (y + 0.5 - c) / (N * 0.42));
+      const h = 1 - d + (n1(x / N, y / N) - 0.5) * 0.55 + (n2(x / N, y / N) - 0.5) * 0.2;
+      W.tiles[W.idx(x, y)] = h > 0.08 ? 2 : 0;
+      W.variant[W.idx(x, y)] = Math.floor(r() * 4);
+    }
+    // Hauptquartier-Bereich garantiert Land
+    W.hqPos = [Math.floor(c) - 3, Math.floor(c) - 1];
+    for (let y = -4; y <= 5; y++) for (let x = -4; x <= 5; x++) W.tiles[W.idx(W.hqPos[0] + x, W.hqPos[1] + y)] = 2;
+    // Strand an der Küste
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (W.tiles[W.idx(x, y)] !== 2) continue;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++)
+        if (!W.isLand(x + i, y + j)) { W.tiles[W.idx(x, y)] = 1; j = i = 2; }
+    }
+    // Wald östlich des Hauptquartiers
+    const fc = [W.hqPos[0] + 8, W.hqPos[1] + 1];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (W.tiles[W.idx(x, y)] !== 2) continue;
+      const dHQ = Math.hypot(x - W.hqPos[0] - 0.5, y - W.hqPos[1] - 0.5);
+      if (dHQ < 4.5) continue;
+      const dF = Math.hypot((x - fc[0]) / 1.0, (y - fc[1]) / 1.4) + (n2(x / N, y / N) - 0.5) * 3;
+      const p = dF < 4.5 ? 0.85 : dF < 6.5 ? 0.4 : 0.035;
+      if (r() < p) W.nature.set(W.idx(x, y), { kind: 'tree', x, y, v: dF < 5 && r() < 0.5 ? 3 + Math.floor(r() * 2) : Math.floor(r() * 5), state: 'tree', t: 0 });
+      else if (dHQ > 5 && r() < 0.02) W.nature.set(W.idx(x, y), { kind: 'rock', x, y, v: Math.floor(r() * 2) });
+      else if (r() < 0.025) W.nature.set(W.idx(x, y), { kind: 'bush', x, y });
+    }
+    W.forestCenter = fc;
+  };
+
+  // ---------- Nebel ----------
+  W.reveal = function (cx, cy, rad) {
+    let changed = false;
+    for (let y = Math.floor(cy - rad); y <= Math.ceil(cy + rad); y++)
+      for (let x = Math.floor(cx - rad); x <= Math.ceil(cx + rad); x++) {
+        if (!W.inside(x, y) || Math.hypot(x + 0.5 - cx, y + 0.5 - cy) > rad) continue;
+        const i = W.idx(x, y); if (!W.explored[i]) { W.explored[i] = 1; changed = true; }
+      }
+    if (changed) W.fogDirty = true;
+  };
+  W.isExplored = (x, y) => W.inside(x, y) && W.explored[W.idx(x, y)] === 1;
+
+  // ---------- Wegfindung (A*, 8 Richtungen) ----------
+  W.walkable = (x, y) => W.isLand(x, y) && W.buildingAt[W.idx(x, y)] < 0;
+  W.findPath = function (sx, sy, gx, gy) {
+    const start = W.idx(sx, sy), goal = W.idx(gx, gy);
+    const g = new Float32Array(N * N).fill(Infinity), from = new Int32Array(N * N).fill(-1), closed = new Uint8Array(N * N);
+    const heap = [];
+    const push = (i, f) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top[1]; };
+    const h = i => { const dx = Math.abs(i % N - gx), dy = Math.abs(((i / N) | 0) - gy); return Math.max(dx, dy) + 0.414 * Math.min(dx, dy); };
+    const ok = (x, y) => { const i = W.idx(x, y); return i === goal || i === start ? W.inside(x, y) : W.walkable(x, y); };
+    g[start] = 0; push(start, h(start));
+    while (heap.length) {
+      const cur = pop(); if (closed[cur]) continue; closed[cur] = 1;
+      if (cur === goal) break;
+      const cx = cur % N, cy = (cur / N) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = cx + dx, ny = cy + dy; if (!W.inside(nx, ny) || !ok(nx, ny)) continue;
+        if (dx && dy && (!ok(cx + dx, cy) || !ok(cx, cy + dy))) continue; // keine Ecken schneiden
+        const ni = W.idx(nx, ny), cost = g[cur] + (dx && dy ? 1.414 : 1) + (W.nature.get(ni)?.state === 'tree' ? 0.6 : 0);
+        if (cost < g[ni]) { g[ni] = cost; from[ni] = cur; push(ni, cost + h(ni)); }
+      }
+    }
+    if (from[goal] < 0 && goal !== start) return null;
+    const path = []; for (let i = goal; i !== start; i = from[i]) path.push([i % N, (i / N) | 0]);
+    return path.reverse();
+  };
+
+  // ---------- Gelände- und Nebel-Cache ----------
+  W.buildTerrain = function () {
+    const c = document.createElement('canvas'); c.width = W.pxW; c.height = W.pxH;
+    const g = c.getContext('2d'), S = G.SPR;
+    const nearLand = (x, y) => { for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (W.isLand(x + i, y + j)) return true; return false; };
+    for (let s = 0; s < 2 * N - 1; s++) for (let x = 0; x < N; x++) { // Wasser zuerst
+      const y = s - x; if (y < 0 || y >= N || W.isLand(x, y)) continue;
+      const [tx, ty] = W.tileTop(x, y), v = W.variant[W.idx(x, y)] & 1;
+      g.drawImage(nearLand(x, y) ? S.waterShallow[v] : S.waterDeep[v], tx - 16, ty);
+    }
+    for (let s = 0; s < 2 * N - 1; s++) for (let x = 0; x < N; x++) {
+      const y = s - x; if (y < 0 || y >= N || !W.isLand(x, y)) continue;
+      const [tx, ty] = W.tileTop(x, y), t = W.tiles[W.idx(x, y)], v = W.variant[W.idx(x, y)];
+      g.drawImage(t === 2 ? S.grass[v] : S.sand[v & 1], tx - 16, ty);
+      if (!W.isLand(x + 1, y)) g.drawImage(t === 2 ? S.cliffR : S.cliffSandR, tx - 16, ty);
+      if (!W.isLand(x, y + 1)) g.drawImage(t === 2 ? S.cliffL : S.cliffSandL, tx - 16, ty);
+    }
+    W.terrain = c;
+  };
+  W.buildFog = function () {
+    if (!W.fog) { W.fog = document.createElement('canvas'); W.fog.width = W.pxW; W.fog.height = W.pxH; }
+    const g = W.fog.getContext('2d'), S = G.SPR;
+    g.clearRect(0, 0, W.pxW, W.pxH);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (W.explored[W.idx(x, y)]) continue;
+      let edge = false;
+      for (let j = -1; j <= 1 && !edge; j++) for (let i = -1; i <= 1; i++) if (W.isExplored(x + i, y + j)) { edge = true; break; }
+      const [tx, ty] = W.tileTop(x, y);
+      g.drawImage(edge ? S.fogEdge : S.fog, tx - 16, ty);
+      if (!edge) g.drawImage(S.fog, tx - 16, ty + 4); // deckt Klippen ab
+    }
+    W.fogDirty = false;
+  };
+})();

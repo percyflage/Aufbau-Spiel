@@ -1,0 +1,178 @@
+// Zeichnen der Welt (Kamera, Gelände, Objekte, Effekte)
+(function () {
+  const W = G.world, S = G.SPR, st = G.state;
+  const cvs = document.getElementById('game'), ctx = cvs.getContext('2d');
+  const cam = (G.cam = { x: 0, y: 0, z: 3 });
+  let vw = 0, vh = 0, dpr = 1;
+
+  G.resize = function () {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    vw = window.innerWidth; vh = window.innerHeight;
+    cvs.width = Math.round(vw * dpr); cvs.height = Math.round(vh * dpr);
+    cvs.style.width = vw + 'px'; cvs.style.height = vh + 'px';
+    G.clampCam();
+  };
+  G.screenToWorld = (sx, sy) => [(sx - vw / 2) / cam.z + cam.x, (sy - vh / 2) / cam.z + cam.y];
+  G.worldToScreen = (wx, wy) => [(wx - cam.x) * cam.z + vw / 2, (wy - cam.y) * cam.z + vh / 2];
+  G.clampCam = function () {
+    cam.z = Math.max(G.CFG.MIN_ZOOM, Math.min(G.CFG.MAX_ZOOM, cam.z));
+    cam.x = Math.max(0, Math.min(W.pxW, cam.x)); cam.y = Math.max(0, Math.min(W.pxH, cam.y));
+  };
+  G.viewSize = () => [vw, vh];
+
+  function spr(s, wx, wy) { ctx.drawImage(s.c, Math.round(wx - s.ax), Math.round(wy - s.ay)); }
+
+  function drawPerson(u) {
+    const [wx, wy] = W.toWorld(u.x, u.y), set = S.people[u.kind] || S.people.resident;
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath(); ctx.ellipse(Math.round(wx), Math.round(wy), 4, 2, 0, 0, Math.PI * 2); ctx.fill();
+    let frames, f;
+    if (u.path.length) {
+      frames = u.carry === 'log' ? set.carryLog : u.carry === 'planks' ? set.carryPlanks : set.walk;
+      f = Math.floor(u.anim * 7) % 2;
+    } else if (u.action === 'chop') { frames = set.chop; f = Math.floor(u.timer / 0.4) % 2 === 0 ? 1 : 0; }
+    else if (u.action === 'hammer') { frames = set.hammer; f = Math.floor(u.timer / 0.45) % 2 === 0 ? 1 : 0; }
+    else { frames = set.walk; f = 1; }
+    const s = frames[f];
+    if (u.face < 0) {
+      ctx.save(); ctx.translate(Math.round(wx), 0); ctx.scale(-1, 1);
+      ctx.drawImage(s.c, -s.ax, Math.round(wy - s.ay)); ctx.restore();
+    } else spr(s, wx, wy);
+  }
+
+  function drawNature(n) {
+    const [wx, wy] = W.toWorld(n.x + 0.5, n.y + 0.5);
+    if (n.kind === 'rock') return spr(S.rocks[n.v], wx, wy);
+    if (n.kind === 'bush') return spr(S.bush, wx, wy);
+    if (n.state === 'stump') return spr(S.stump, wx, wy);
+    const t = S.trees[n.v];
+    if (n.state === 'falling') {
+      spr(S.stump, wx, wy);
+      const k = Math.min(1, n.t / 0.8), a = k * k * (Math.PI / 2) * (n.fallDir || 1);
+      ctx.save(); ctx.translate(Math.round(wx), Math.round(wy - 3)); ctx.rotate(a);
+      ctx.globalAlpha = n.t > 0.75 ? Math.max(0, 1 - (n.t - 0.75) / 0.15) : 1;
+      ctx.drawImage(t.c, -t.ax, -t.ay + 3); ctx.restore();
+      return;
+    }
+    const sh = n.shake > 0 ? Math.round(Math.sin(st.time * 60)) : 0;
+    spr(t, wx + sh, wy);
+  }
+
+  function drawBuilding(b) {
+    const [tx, ty] = W.tileTop(b.x, b.y);
+    if (b.state === 'done') {
+      spr(S.buildings[b.type], tx, ty);
+      if (b.type === 'hq') drawFlag(tx + S.flagTop[0], ty + S.flagTop[1]);
+      if (b.type === 'lumberjack' && b.workerHome && b.worker && b.worker.hidden) drawSmoke(b, tx, ty);
+      return;
+    }
+    const st2 = S.sites[b.type], p = b.progress;
+    if (p < 0.3) spr(st2[0], tx, ty);
+    else {
+      spr(st2[1], tx, ty);
+      if (p > 0.55) { // fertiges Haus von unten nach oben einblenden
+        const full = S.buildings[b.type], k = (p - 0.55) / 0.45, h = Math.round(full.c.height * k);
+        ctx.drawImage(full.c, 0, full.c.height - h, full.c.width, h,
+          Math.round(tx - full.ax), Math.round(ty - full.ay + full.c.height - h), full.c.width, h);
+      }
+    }
+    // Fortschrittsbalken
+    const bx = Math.round(tx - 12), by = Math.round(ty - 24);
+    ctx.fillStyle = '#1a120c'; ctx.fillRect(bx - 1, by - 1, 26, 5);
+    ctx.fillStyle = '#4a3a2a'; ctx.fillRect(bx, by, 24, 3);
+    ctx.fillStyle = '#f2c94c'; ctx.fillRect(bx, by, Math.round(24 * p), 3);
+  }
+  function drawFlag(x, y) {
+    const cols = ['#2f6fd1', '#f1d36a'];
+    for (let i = 0; i < 9; i++) {
+      const off = Math.round(Math.sin(st.time * 6 - i * 0.7) * (i / 9) * 1.6);
+      for (let j = 0; j < 5; j++) { ctx.fillStyle = j === 2 ? cols[1] : cols[0]; ctx.fillRect(Math.round(x) + 1 + i, Math.round(y) + j + off, 1, 1); }
+    }
+  }
+  function drawSmoke(b, tx, ty) {
+    for (let i = 0; i < 3; i++) {
+      const t = (st.time * 0.6 + i / 3) % 1;
+      ctx.fillStyle = `rgba(220,220,220,${0.55 * (1 - t)})`;
+      const s = 2 + Math.round(t * 2);
+      ctx.fillRect(Math.round(tx + 6 + Math.sin(t * 6 + i) * 2 + t * 4), Math.round(ty - 22 - t * 14), s, s);
+    }
+  }
+
+  function waterSparkles() {
+    const N = W.N, t = st.time;
+    ctx.fillStyle = 'rgba(200,230,255,0.75)';
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const i = W.idx(x, y); if (W.tiles[i] || !W.explored[i]) continue;
+      const h = (x * 73856093 ^ y * 19349663) >>> 0, ph = (h % 1000) / 1000;
+      const k = (t * 0.35 + ph) % 1; if (k > 0.25) continue;
+      const [tx, ty] = W.tileTop(x, y);
+      ctx.fillRect(tx - 6 + (h % 12), ty + 5 + ((h >> 4) % 6), k < 0.12 ? 3 : 2, 1);
+    }
+  }
+
+  function radiusEllipse(cx, cy, r, col) {
+    const [wx, wy] = W.toWorld(cx, cy);
+    ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.ellipse(wx, wy, r * 16 * Math.SQRT2, r * 8 * Math.SQRT2, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  }
+
+  const selDia = { 1: S.diamond('#ffe066', 1), 2: S.diamond('#ffe066', 2) };
+  const okDia = S.diamond('#7dff7a', 1), badDia = S.diamond('#ff5a5a', 1);
+
+  G.render = function () {
+    if (W.fogDirty) W.buildFog();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0c111d'; ctx.fillRect(0, 0, cvs.width, cvs.height);
+    const z = cam.z * dpr;
+    ctx.setTransform(z, 0, 0, z, Math.round((vw / 2 - cam.x * cam.z) * dpr), Math.round((vh / 2 - cam.y * cam.z) * dpr));
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(W.terrain, 0, 0);
+    waterSparkles();
+    ctx.drawImage(W.fog, 0, 0);
+
+    // Bodenmarkierungen
+    const sel = st.selected;
+    if (sel) {
+      const [tx, ty] = W.tileTop(sel.x, sel.y), d = selDia[sel.size];
+      ctx.drawImage(d, Math.round(tx - d.width / 2), Math.round(ty));
+      const def = G.BUILDINGS[sel.type];
+      if (def.workRadius) radiusEllipse(...G.buildingCenter(sel), def.workRadius, 'rgba(255,230,120,0.8)');
+    }
+    const pl = G.ui && G.ui.placing;
+    if (pl && pl.x != null) {
+      const [tx, ty] = W.tileTop(pl.x, pl.y);
+      ctx.drawImage(pl.valid ? okDia : badDia, Math.round(tx - 16), Math.round(ty));
+      const def = G.BUILDINGS[pl.type];
+      if (def.workRadius) radiusEllipse(pl.x + 0.5, pl.y + 0.5, def.workRadius, 'rgba(160,255,150,0.8)');
+    }
+
+    // Objekte nach Tiefe sortieren
+    const list = [];
+    for (const n of W.nature.values()) if (W.explored[W.idx(n.x, n.y)]) list.push([n.x + n.y + 1, 0, n]);
+    for (const b of st.buildings) list.push([b.x + b.y + b.size, 1, b]);
+    for (const u of st.units) if (!u.hidden) list.push([u.x + u.y + 0.01, 2, u]);
+    list.sort((a, b) => a[0] - b[0]);
+    for (const [, k, o] of list) k === 0 ? drawNature(o) : k === 1 ? drawBuilding(o) : drawPerson(o);
+
+    if (pl && pl.x != null) { // Bau-Vorschau
+      const [tx, ty] = W.tileTop(pl.x, pl.y);
+      ctx.globalAlpha = 0.6; spr(S.buildings[pl.type], tx, ty); ctx.globalAlpha = 1;
+    }
+    for (const p of st.particles) {
+      ctx.globalAlpha = Math.min(1, p.life / p.max * 2); ctx.fillStyle = p.col;
+      ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    // Schwebende Texte (Bildschirmkoordinaten)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = '600 15px "Pixelify Sans", monospace'; ctx.textAlign = 'center';
+    for (const f of st.floaters) {
+      const [sx, sy] = G.worldToScreen(f.x, f.y);
+      ctx.globalAlpha = Math.min(1, f.life);
+      ctx.lineWidth = 4; ctx.strokeStyle = '#1a120c'; ctx.strokeText(f.text, sx, sy);
+      ctx.fillStyle = f.col; ctx.fillText(f.text, sx, sy);
+    }
+    ctx.globalAlpha = 1;
+  };
+})();

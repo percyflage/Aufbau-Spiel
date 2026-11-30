@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0c111d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Inselsiedler</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --wood: #5a3a22; --wood-d: #3a2414; --wood-l: #8a5a32; --paper: #f3e6c4; --ink: #2a1a0c;
+    --gold: #f2c94c; --green: #5fae3e; --red: #c0392b;
+    --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c111d; color: var(--paper);
+    font-family: "Pixelify Sans", monospace; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas#game { position: fixed; inset: 0; display: block; image-rendering: pixelated; }
+  .hidden { display: none !important; }
+  img.ico { width: 22px; height: 22px; image-rendering: pixelated; vertical-align: middle; }
+  img.ico.big { width: 30px; height: 30px; }
+  img.prev { width: 64px; height: 80px; object-fit: contain; image-rendering: pixelated; flex: none; }
+
+  .panel { background: var(--wood); border: 3px solid var(--wood-d); box-shadow: inset 0 0 0 2px var(--wood-l), 0 4px 0 rgba(0,0,0,.35); border-radius: 6px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .btn { min-height: 52px; padding: 8px 18px; font-size: 20px; font-weight: 700; color: var(--paper);
+    background: var(--wood-l); border: 3px solid var(--wood-d); border-radius: 6px; box-shadow: inset 0 -4px 0 rgba(0,0,0,.25), 0 4px 0 rgba(0,0,0,.35); }
+  .btn:active { transform: translateY(2px); box-shadow: inset 0 -2px 0 rgba(0,0,0,.25), 0 2px 0 rgba(0,0,0,.35); }
+  .btn.ok { background: var(--green); } .btn.no { background: var(--red); }
+  .btn:disabled { filter: grayscale(.8) brightness(.7); }
+  .x { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; font-size: 22px; background: var(--wood-d); border: 0; border-radius: 6px; }
+
+  #top { position: fixed; top: calc(8px + var(--safe-t)); left: 8px; right: 8px; display: flex; gap: 8px; align-items: flex-start; pointer-events: none; }
+  #res { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+  .pill { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; font-size: 20px; }
+  .pill b { min-width: 1.4em; }
+  #sound { margin-left: auto; width: 48px; height: 48px; pointer-events: auto; display: grid; place-items: center; }
+
+  #quest { position: fixed; top: calc(64px + var(--safe-t)); left: 8px; width: min(330px, calc(100vw - 16px)); padding: 0; background: var(--paper); color: var(--ink);
+    border: 3px solid var(--wood-d); border-radius: 6px; box-shadow: 0 4px 0 rgba(0,0,0,.35); font-size: 17px; }
+  #questHead { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: #e2cf9f; border-bottom: 2px solid #c8b27c; font-weight: 700; cursor: pointer; }
+  #questBody { padding: 8px 10px 10px; } #quest.collapsed #questBody { display: none; }
+  #quest.collapsed #questHead::after { content: '▸'; } #questHead::after { content: '▾'; }
+  .qstep { font-size: 13px; opacity: .7; margin-bottom: 2px; }
+  @media (max-width: 600px) {
+    #quest { font-size: 15px; width: min(260px, calc(100vw - 16px)); }
+    #questHead { padding: 4px 8px; } #questBody { padding: 6px 8px 8px; }
+    .pill { font-size: 17px; } img.ico { width: 18px; height: 18px; }
+  }
+  body.sheet-open #zoom { display: none; }
+  #quest.pop { animation: pop .5s; } @keyframes pop { 40% { transform: scale(1.06); background: #fff7d6; } }
+  .bar { height: 12px; margin: 6px 0 2px; background: #4a3a2a; border: 2px solid var(--ink); border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--gold); transition: width .3s; }
+
+  #bottom { position: fixed; left: 0; right: 0; bottom: calc(12px + var(--safe-b)); display: flex; justify-content: center; pointer-events: none; }
+  #bottom > * { pointer-events: auto; }
+  #buildBtn { display: flex; align-items: center; gap: 10px; min-width: 160px; justify-content: center; font-size: 24px; min-height: 60px; }
+  #zoom { position: fixed; right: 8px; bottom: calc(90px + var(--safe-b)); display: flex; flex-direction: column; gap: 8px; }
+  #zoom .btn { width: 52px; padding: 0; font-size: 26px; }
+
+  .sheet { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(8px + var(--safe-b)); width: min(480px, calc(100vw - 16px)); padding: 14px; }
+  .sheet h2 { margin: 0 0 10px; font-size: 22px; }
+  .card { display: flex; gap: 12px; width: 100%; text-align: left; padding: 10px; background: var(--paper); color: var(--ink); border: 3px solid var(--wood-d); border-radius: 6px; margin-bottom: 8px; }
+  .card:active { transform: translateY(2px); }
+  .card.disabled { opacity: .55; }
+  .ctext { display: flex; flex-direction: column; gap: 4px; font-size: 18px; } .ctext small { font-size: 15px; opacity: .8; }
+  .cost { display: inline-flex; align-items: center; gap: 3px; margin-right: 10px; font-weight: 700; } .cost.short { color: var(--red); }
+
+  #placeBar { flex-direction: column; align-items: center; gap: 8px; }
+  #placeHint { padding: 8px 12px; font-size: 16px; max-width: min(420px, calc(100vw - 16px)); text-align: center; }
+  #placeBar .row2 { display: flex; gap: 12px; }
+
+  #info .ihead { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; padding-right: 44px; }
+  #info .ihead b { font-size: 21px; display: block; } #info .ihead small { font-size: 16px; opacity: .85; }
+  #info .row { font-size: 17px; margin: 4px 0; display: flex; align-items: center; gap: 6px; }
+
+  #banner { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.5); }
+  #banner .panel { padding: 22px; text-align: center; max-width: min(380px, calc(100vw - 32px)); }
+  #banner h1 { margin: 0 0 8px; color: var(--gold); font-size: 30px; } #banner p { font-size: 17px; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="top">
+  <div id="res"></div>
+  <button id="sound" class="panel" title="Ton an/aus"></button>
+</div>
+
+<div id="quest"><div id="questHead">Aufgabe</div><div id="questBody"></div></div>
+
+<div id="zoom"><button class="btn" id="zoomIn" title="Hineinzoomen">+</button><button class="btn" id="zoomOut" title="Herauszoomen">−</button></div>
+
+<div id="bottom">
+  <button id="buildBtn" class="btn"></button>
+  <div id="placeBar" class="hidden" style="display:flex">
+    <div id="placeHint" class="panel"></div>
+    <div class="row2"><button id="placeCancel" class="btn no">✕ Abbrechen</button><button id="placeOk" class="btn ok">✓ Bauen</button></div>
+  </div>
+</div>
+
+<div id="buildMenu" class="sheet panel hidden">
+  <button id="menuClose" class="x">✕</button>
+  <h2>Gebäude bauen</h2>
+  <div id="cards"></div>
+</div>
+
+<div id="info" class="sheet panel hidden">
+  <button id="infoClose" class="x">✕</button>
+  <div id="infoBody"></div>
+</div>
+
+<div id="banner" class="hidden">
+  <div class="panel">
+    <h1>Demo geschafft!</h1>
+    <p>Deine Siedlung produziert jetzt Holz. Du kannst weiterspielen und mehr Holzfällerhütten bauen.</p>
+    <button id="bannerClose" class="btn ok">Weiterspielen</button>
+  </div>
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/world.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/input.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
