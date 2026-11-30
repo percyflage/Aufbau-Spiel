@@ -22,14 +22,22 @@ Zum Testen geht es schneller mit `?speed=5` (z. B. `http://localhost:8000/?speed
 | Zoomen          | Pinch, Knöpfe + / −       | Mausrad, + / −               |
 | Gebäude wählen  | antippen                  | anklicken                    |
 | Bauen           | „Bauen“ → Gebäude → Feld antippen → ✓ | Feld anklicken (platziert direkt), Esc bricht ab |
+| Straße bauen    | „Bauen“ → Straße → Start antippen → Ziel antippen → ✓ | Start und Ziel anklicken → ✓ |
 
-## Demo-Ablauf
+## Spielablauf
 
-1. Hauptquartier auf einer Insel, Nebel des Krieges, daneben ein Wald.
-2. Holzfällerhütte kaufen (4 Holz, 2 Stein) und auf einem freien Grasfeld platzieren.
-3. Ein Handwerker läuft vom Hauptquartier los und baut die Hütte (Fundament → Gerüst → Haus).
-4. Ein Bewohner zieht ein und wird Holzfäller.
-5. Der Holzfäller fällt Bäume im Umkreis und bringt Holz nach Hause (Aufgabe: 10 Holz).
+Hauptquartier auf einer Insel, Nebel des Krieges. Östlich liegt ein Wald, im Norden ein Steinvorkommen, im Südwesten ein See.
+Jedes Gebäude wird von einem Handwerker gebaut (Fundament → Gerüst → Haus), danach zieht ein Bewohner ein und übernimmt den Beruf.
+
+| Gebäude          | Kosten          | Beruf      | Arbeit |
+|------------------|-----------------|------------|--------|
+| Holzfällerhütte  | 4 Holz, 2 Stein | Holzfäller | fällt Bäume → Holz |
+| Försterhaus      | 4 Holz          | Förster    | pflanzt Setzlinge, die zu Bäumen heranwachsen |
+| Steinbruch       | 5 Holz          | Steinmetz  | schlägt Stein aus Felsen (große Felsen: 8 Stein) |
+| Fischerhütte     | 4 Holz, 1 Stein | Fischer    | angelt am Ufer → Fisch |
+| Straße           | kostenlos       | –          | Figuren laufen darauf 1,8× so schnell |
+
+10 Aufgaben führen durch das Spiel.
 
 ## Aufbau des Codes
 
@@ -37,8 +45,8 @@ Zum Testen geht es schneller mit `?speed=5` (z. B. `http://localhost:8000/?speed
 |--------------------|--------|
 | `js/config.js`     | **Spieldaten**: Gebäude, Kosten, Rohstoffe, Startbevölkerung, Aufgaben |
 | `js/sprites.js`    | Prozedural erzeugte Pixel-Grafik (Gelände, Bäume, Häuser, Figuren, Icons) |
-| `js/world.js`      | Inselgenerierung, Nebel des Krieges, Wegfindung (A*), Gelände-Cache |
-| `js/entities.js`   | Spiellogik: Bauen, Handwerker, Bewohner, Holzfäller, Bäume, Effekte |
+| `js/world.js`      | Inselgenerierung (Wald, See, Felsen), Nebel des Krieges, Wegfindung (A*), Straßen, Gelände-Cache |
+| `js/entities.js`   | Spiellogik: Bauen, Straßen, Handwerker, Bewohner, Berufe (`G.JOBS`), Natur, Effekte |
 | `js/render.js`     | Kamera und Zeichnen der Welt |
 | `js/ui.js`         | Oberfläche: Rohstoffleiste, Aufgaben, Baumenü, Infofenster |
 | `js/input.js`      | Touch-, Maus- und Tastatursteuerung |
@@ -52,4 +60,5 @@ Alle Grafiken und Sounds werden beim Start im Code erzeugt. Es gibt keine extern
 - Neues Gebäude: Eintrag in `G.BUILDINGS` (`config.js`), Sprite in `sprites.js`, Arbeitslogik in `entities.js`.
 - Neuer Rohstoff: Eintrag in `G.RESOURCES` und ein Icon in `S.icons`.
 - Neue Aufgabe: Eintrag in `G.QUESTS`.
-- Geplant: Förster (Bäume pflanzen – gefällte Stümpfe verschwinden derzeit nach 60 s), Steinmetz, Träger und Lager, Speichern, Erkundung, Militär.
+- Neuer Beruf: Eintrag in `G.JOBS` (`entities.js`) mit `find`, `hit`, `finish`.
+- Ideen: Träger und Lager, Straßen abreißen, Nahrung (Fisch) verbrauchen, Speichern, Erkundung, Militär.

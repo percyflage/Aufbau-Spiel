@@ -47,7 +47,12 @@
   @media (max-width: 600px) {
     #quest { font-size: 15px; width: min(260px, calc(100vw - 16px)); }
     #questHead { padding: 4px 8px; } #questBody { padding: 6px 8px 8px; }
-    .pill { font-size: 17px; } img.ico { width: 18px; height: 18px; }
+    #res { flex-wrap: nowrap; gap: 4px; } #top { gap: 4px; }
+    .pill { font-size: 15px; gap: 3px; padding: 3px 6px 3px 4px; } .pill b { min-width: 1.1em; }
+    img.ico { width: 16px; height: 16px; } #sound { width: 40px; height: 40px; }
+    #quest { top: calc(54px + var(--safe-t)); }
+    .card { padding: 6px 8px; gap: 8px; margin-bottom: 6px; } .card img.prev { width: 48px; height: 58px; }
+    .ctext { font-size: 16px; gap: 2px; } .ctext small { font-size: 13px; }
   }
   body.sheet-open #zoom { display: none; }
   #quest.pop { animation: pop .5s; } @keyframes pop { 40% { transform: scale(1.06); background: #fff7d6; } }
@@ -61,6 +66,7 @@
   #zoom .btn { width: 52px; padding: 0; font-size: 26px; }
 
   .sheet { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(8px + var(--safe-b)); width: min(480px, calc(100vw - 16px)); padding: 14px; }
+  .sheet { max-height: calc(100% - 90px - var(--safe-t) - var(--safe-b)); overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; }
   .sheet h2 { margin: 0 0 10px; font-size: 22px; }
   .card { display: flex; gap: 12px; width: 100%; text-align: left; padding: 10px; background: var(--paper); color: var(--ink); border: 3px solid var(--wood-d); border-radius: 6px; margin-bottom: 8px; }
   .card:active { transform: translateY(2px); }
@@ -114,8 +120,8 @@
 
 <div id="banner" class="hidden">
   <div class="panel">
-    <h1>Demo geschafft!</h1>
-    <p>Deine Siedlung produziert jetzt Holz. Du kannst weiterspielen und mehr Holzfällerhütten bauen.</p>
+    <h1>Alle Aufgaben geschafft!</h1>
+    <p>Deine Siedlung produziert jetzt Holz, Stein und Fisch, und der Wald wächst nach. Du kannst frei weiterbauen.</p>
     <button id="bannerClose" class="btn ok">Weiterspielen</button>
   </div>
 </div>

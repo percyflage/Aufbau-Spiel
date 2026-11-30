@@ -27,6 +27,9 @@
     place: () => { tone(330, 0.08, 'square', 0.05); setTimeout(() => ac && tone(440, 0.1, 'square', 0.05), 70); },
     done: () => [523, 659, 784].forEach((f, i) => setTimeout(() => ac && tone(f, 0.12, 'square', 0.045), i * 90)),
     coin: () => { tone(880, 0.06, 'square', 0.035); setTimeout(() => ac && tone(1320, 0.08, 'square', 0.035), 60); },
+    pick: () => { tone(1400, 0.05, 'square', 0.035); noise(0.05, 0.3, 3500); },
+    dig: () => noise(0.12, 0.35, 500),
+    splash: () => { noise(0.3, 0.3, 1200); tone(500, 0.15, 'sine', 0.05, 300); },
     click: () => tone(700, 0.03, 'square', 0.03),
     error: () => tone(160, 0.15, 'sawtooth', 0.05),
   };

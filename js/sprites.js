@@ -201,6 +201,23 @@
     return { c: p.canvas(), ax: 10, ay: 32 };
   }
   S.trees = [leafTree(1), leafTree(7), leafTree(23), pineTree(3), pineTree(9)];
+  // junge Bäume (vom Förster gepflanzt, wachsen heran)
+  S.young = [0, 1].map(i => {
+    const p = new Pix(16, 22);
+    trunk(p, 8, 12, 20);
+    if (i) blobs(p, [{ x: 8, y: 8, r: 5.5 }, { x: 6, y: 10, r: 3.5, z: 1 }], ['#1f4d22', '#2d6a2c', '#3f8a35', '#5aa845', '#7cc45a']);
+    else for (let y = 3; y < 15; y++) { const hw = 1 + (y - 3) * 0.45; for (let x = Math.floor(8 - hw); x <= Math.ceil(8 + hw - 1); x++) p.set(x, y, ['#21573a', '#2f7247', '#43905a'][Math.max(0, Math.min(2, Math.round((1 - (x + 0.5 - 8 + hw) / (2 * hw)) * 2 + (bayer(x, y) - 0.5))))]); }
+    p.outline('#14301a');
+    return { c: p.canvas(), ax: 8, ay: 21 };
+  });
+  // große Felsen (Steinvorkommen)
+  S.bigRocks = [0, 1].map(i => {
+    const p = new Pix(26, 22);
+    blobs(p, i ? [{ x: 12, y: 12, r: 8 }, { x: 18, y: 15, r: 5 }, { x: 7, y: 16, r: 4 }] : [{ x: 13, y: 11, r: 8.5 }, { x: 7, y: 15, r: 5 }, { x: 19, y: 16, r: 4 }],
+      ['#4f5560', '#6b727e', '#8a919b', '#adb3ba', '#c9ced3']);
+    p.outline('#262a31');
+    return { c: p.canvas(), ax: 13, ay: 20 };
+  });
   S.stump = (() => {
     const p = new Pix(10, 8);
     p.rect(2, 3, 6, 4, '#7a4d2a'); p.rect(6, 3, 2, 4, '#5e3a1f');
@@ -236,45 +253,89 @@
   })();
 
   // ---------- Gebäude ----------
-  // Holzfällerhütte (1x1). Rückgabe: Sprite mit Anker = obere Ecke der Grundfläche
-  function hut() {
+  // Kleine Hütte (1x1), per Optionen eingefärbt. Anker = obere Ecke der Grundfläche
+  function hut(o) {
     const W = 40, H = 50, ox = 20, oy = 32, P = iso(ox, oy), p = new Pix(W, H);
-    const roofBack = (x, y) => ((Math.floor((y - x * 0.5) / 3)) & 1) ? '#9b7a32' : '#ad8a3a';
+    const roofBack = (x, y) => ((Math.floor((y - x * 0.5) / 3)) & 1) ? o.roof[3] : o.roof[4];
     const roofFront = (x, y) => {
       const s = Math.floor((y - x * 0.5 + 100) / 3);
-      return (s & 1) ? '#d6ae4f' : (bayer(x, y) < 0.3 ? '#e8c565' : '#c99f45');
+      return (s & 1) ? o.roof[0] : (bayer(x, y) < 0.3 ? o.roof[1] : o.roof[2]);
+    };
+    const wall = (t, h, lit) => {
+      if (o.stone) {
+        const row = Math.floor(h / 3), off = (row & 1) * 3;
+        if (h % 3 < 0.9 || ((t * 16 + off) % 6) < 0.9) return lit ? '#6f6a66' : '#4f4b48';
+        return ((row * 7 + Math.floor((t * 16 + off) / 6) * 3) % 5 === 0) ? (lit ? '#b2aca6' : '#837d78') : (lit ? '#9d978f' : '#726c67');
+      }
+      return Math.floor(h) % 3 === 0 ? o.wall[lit ? 1 : 3] : o.wall[lit ? 0 : 2];
     };
     p.poly([P(0.08, 0.06, 12), P(0.92, 0.06, 12), P(0.92, 0.5, 25), P(0.08, 0.5, 25)], roofBack);
-    // linke Wand (Bretter, hell) mit Tür
+    // linke Wand mit Tür
     faceV(p, ox, oy, 0.8, 0.2, 0.8, 0, 13, (u, h) => {
       if (u > 0.44 && u < 0.62 && h < 9) return (u < 0.465 || u > 0.595 || h > 8) ? '#5a3a1e' : (h > 4 && h < 5.2 && u > 0.56 ? '#d9b062' : '#3b2414');
       if (h < 2) return '#7a7068';
-      return Math.floor(h) % 3 === 0 ? '#a06c3c' : '#c08850';
+      return wall(u, h, true);
     });
     // rechte Wand mit Giebel und Fenster
     faceU(p, ox, oy, 0.8, 0.2, 0.8, 0, 13, (v, h) => {
       if (v > 0.38 && v < 0.62 && h > 5 && h < 10) return (v < 0.41 || v > 0.59 || h < 6 || h > 9) ? '#5a3a1e' : (Math.abs(v - 0.5) < 0.02 ? '#5a3a1e' : '#2c3a58');
       if (h < 2) return '#5f5750';
-      return Math.floor(h) % 3 === 0 ? '#6e4726' : '#8e5f34';
+      return wall(v, h, false);
     }, v => 24 - Math.abs(v - 0.5) * 29.5);
-    // Dach vorne
     p.poly([P(0.08, 0.5, 25), P(0.92, 0.5, 25), P(0.92, 0.94, 12), P(0.08, 0.94, 12)], roofFront);
-    // Dachkante (Stirnseite)
     const a = P(0.92, 0.5, 25), b = P(0.92, 0.94, 12), c = P(0.92, 0.06, 12);
-    p.line(a[0], a[1], b[0], b[1], '#8a6a2a'); p.line(a[0], a[1], c[0], c[1], '#8a6a2a');
-    // Holzstapel rechts
-    for (const [vv, hh] of [[0.35, 2], [0.5, 2], [0.65, 2], [0.42, 5.5], [0.58, 5.5], [0.5, 9]]) {
-      const [x, y] = P(0.98, vv, hh);
-      p.rect(Math.round(x) - 1, Math.round(y) - 2, 3, 3, '#d8b67a'); p.set(Math.round(x), Math.round(y) - 1, '#9a6a3a');
-    }
-    // Hackklotz mit Axt
-    const [hx, hy] = P(0.95, 0.95, 0);
-    p.rect(Math.round(hx) - 2, Math.round(hy) - 3, 4, 3, '#7a4d2a'); p.rect(Math.round(hx) - 2, Math.round(hy) - 4, 4, 1, '#d8b67a');
-    p.line(Math.round(hx), Math.round(hy) - 4, Math.round(hx) + 2, Math.round(hy) - 8, '#6e4524');
-    p.rect(Math.round(hx) + 2, Math.round(hy) - 9, 2, 2, '#c9ced6');
+    p.line(a[0], a[1], b[0], b[1], o.roof[5]); p.line(a[0], a[1], c[0], c[1], o.roof[5]);
+    o.extras(p, (u, v, h) => P(u, v, h).map(Math.round));
     p.outline('#21150c');
     return { c: p.canvas(), ax: ox, ay: oy };
   }
+  const PLANKS = ['#c08850', '#a06c3c', '#8e5f34', '#6e4726'];
+  const lumberHut = () => hut({
+    roof: ['#d6ae4f', '#e8c565', '#c99f45', '#9b7a32', '#ad8a3a', '#8a6a2a'], wall: PLANKS,
+    extras(p, P) {
+      for (const [vv, hh] of [[0.35, 2], [0.5, 2], [0.65, 2], [0.42, 5.5], [0.58, 5.5], [0.5, 9]]) { // Holzstapel
+        const [x, y] = P(0.98, vv, hh); p.rect(x - 1, y - 2, 3, 3, '#d8b67a'); p.set(x, y - 1, '#9a6a3a');
+      }
+      const [hx, hy] = P(0.95, 0.95, 0); // Hackklotz mit Axt
+      p.rect(hx - 2, hy - 3, 4, 3, '#7a4d2a'); p.rect(hx - 2, hy - 4, 4, 1, '#d8b67a');
+      p.line(hx, hy - 4, hx + 2, hy - 8, '#6e4524'); p.rect(hx + 2, hy - 9, 2, 2, '#c9ced6');
+    },
+  });
+  const foresterHut = () => hut({
+    roof: ['#4f8a3c', '#67a64c', '#457a34', '#2f5a26', '#3a6a2e', '#24461d'], wall: PLANKS,
+    extras(p, P) {
+      for (const vv of [0.3, 0.55, 0.8]) { // Setzlinge in Töpfen
+        const [x, y] = P(0.98, vv, 0);
+        p.rect(x - 1, y - 3, 3, 3, '#a0522d'); p.rect(x - 1, y - 3, 3, 1, '#c0703d');
+        p.rect(x - 1, y - 6, 3, 2, '#5aa845'); p.set(x, y - 7, '#7cc45a'); p.set(x, y - 4, '#3f8a35');
+      }
+      const [sx, sy] = P(0.82, 0.98, 0); // Spaten
+      p.line(sx, sy - 1, sx + 1, sy - 11, '#7a4d2a'); p.rect(sx - 1, sy - 3, 3, 3, '#9aa0a8');
+    },
+  });
+  const quarryHut = () => hut({
+    roof: ['#6d7a8a', '#8593a3', '#5f6b7a', '#4a5462', '#535e6c', '#3a424e'], stone: true,
+    extras(p, P) {
+      for (const [vv, hh] of [[0.32, 0], [0.5, 0], [0.68, 0], [0.41, 3], [0.59, 3], [0.5, 6]]) { // Steinblöcke
+        const [x, y] = P(1.0, vv, hh); p.rect(x - 2, y - 3, 4, 3, '#9d978f'); p.rect(x - 2, y - 3, 4, 1, '#c4beb6'); p.set(x + 1, y - 1, '#726c67');
+      }
+      const [kx, ky] = P(0.95, 0.95, 0); // Spitzhacke
+      p.line(kx, ky, kx + 3, ky - 9, '#7a4d2a'); p.line(kx, ky - 9, kx + 6, ky - 8, '#8a9099');
+    },
+  });
+  const fisherHut = () => hut({
+    roof: ['#3f7fa0', '#5598ba', '#367090', '#285670', '#2f6180', '#1f455a'], wall: ['#b3a58c', '#958870', '#867a66', '#6c6252'],
+    extras(p, P) {
+      const [rx, ry] = P(0.98, 0.25, 0), [qx, qy] = P(0.98, 0.75, 0); // Trockengestell mit Fischen
+      p.line(rx, ry, rx, ry - 12, '#6e4524'); p.line(qx, qy, qx, qy - 12, '#6e4524'); p.line(rx, ry - 11, qx, qy - 11, '#6e4524');
+      for (let i = 1; i < 4; i++) {
+        const x = Math.round(rx + (qx - rx) * i / 4), y = Math.round(ry - 10 + (qy - ry) * i / 4);
+        p.rect(x, y, 2, 4, '#9fb6c8'); p.set(x, y + 3, '#6a8296'); p.set(x + 1, y + 4, '#6a8296');
+      }
+      const [bx, by] = P(0.9, 1.0, 0); // Fass
+      p.rect(bx - 2, by - 5, 4, 5, '#8a5a32'); p.rect(bx - 2, by - 3, 4, 1, '#4a4644'); p.rect(bx - 2, by - 6, 4, 1, '#a8743f');
+    },
+  });
 
   function hq() {
     const W = 76, H = 92, ox = 38, oy = 54, P = iso(ox, oy), p = new Pix(W, H);
@@ -371,8 +432,8 @@
     return { c: p.canvas(), ax: ox, ay: oy };
   }
 
-  S.buildings = { hq: hq(), lumberjack: hut() };
-  S.sites = { lumberjack: [siteFoundation(), siteFrame()] };
+  S.buildings = { hq: hq(), lumberjack: lumberHut(), forester: foresterHut(), quarry: quarryHut(), fisher: fisherHut() };
+  S.sites = { small: [siteFoundation(), siteFrame()] };
 
   // ---------- Figuren ----------
   const BODY_A = [
@@ -382,33 +443,67 @@
     '..HHHH..', '.HHHHHH.', '..SSSE..', '..SSSS..', '.TTTTTT.', '.TDTTDT.', '.STTTTS.',
     '..BBBB..', '..PPPP..', '...PP...', '...PP...', '...FF...'];
   const PEOPLE = {
-    resident:   { H: '#5b3a1e', T: '#3d6fb6', D: '#2f5793', P: '#4a3b2a' },
-    builder:    { H: '#e8b830', T: '#d9792b', D: '#b05f1f', P: '#5a4632' },
-    woodcutter: { H: '#c0392b', T: '#3f8f3a', D: '#2f6e2b', P: '#5a4632' },
+    resident:    { H: '#5b3a1e', T: '#3d6fb6', D: '#2f5793', P: '#4a3b2a' },
+    builder:     { H: '#e8b830', T: '#d9792b', D: '#b05f1f', P: '#5a4632' },
+    woodcutter:  { H: '#c0392b', T: '#3f8f3a', D: '#2f6e2b', P: '#5a4632' },
+    forester:    { H: '#2f6e2b', T: '#8a6a3a', D: '#6a502a', P: '#3f5a2a' },
+    stonecutter: { H: '#7a828c', T: '#8e5f34', D: '#6e4726', P: '#4a4644' },
+    fisher:      { H: '#e8c840', T: '#d8b83a', D: '#b09430', P: '#34506e' },
   };
   const PAL0 = { S: '#f0c090', E: '#1a1a1a', B: '#3a2a1a', F: '#2a1d12' };
+  const TOOLS = {
+    axeUp: p => { p.line(10, 10, 13, 3, '#7a4d2a'); p.rect(12, 1, 3, 3, '#c9ced6'); p.set(14, 3, '#8a9099'); },
+    axeDown: p => { p.line(11, 11, 15, 12, '#7a4d2a'); p.rect(14, 12, 2, 3, '#c9ced6'); },
+    hammerUp: p => { p.line(10, 10, 12, 5, '#7a4d2a'); p.rect(11, 3, 4, 2, '#8a9099'); },
+    hammerDown: p => { p.line(11, 11, 14, 11, '#7a4d2a'); p.rect(14, 10, 2, 4, '#8a9099'); },
+    pickUp: p => { p.line(10, 10, 12, 3, '#7a4d2a'); p.line(9, 3, 15, 2, '#9aa0a8'); p.set(9, 4, '#9aa0a8'); p.set(15, 3, '#9aa0a8'); },
+    pickDown: p => { p.line(11, 11, 15, 12, '#7a4d2a'); p.line(15, 9, 15, 15, '#9aa0a8'); },
+    shovelUp: p => { p.line(10, 11, 12, 3, '#7a4d2a'); p.rect(11, 0, 3, 3, '#9aa0a8'); },
+    shovelDown: p => { p.line(10, 9, 13, 14, '#7a4d2a'); p.rect(13, 14, 3, 3, '#9aa0a8'); },
+    rod: p => { p.line(10, 10, 15, 2, '#7a4d2a'); },
+    log: p => { p.rect(1, 8, 11, 3, '#8a5a32'); p.rect(1, 10, 11, 1, '#5e3a1f'); p.rect(11, 8, 2, 3, '#d8b67a'); p.set(12, 9, '#a8743f'); },
+    planks: p => { p.rect(1, 8, 12, 2, '#c08850'); p.rect(1, 10, 12, 1, '#8e5f34'); },
+    stone: p => { p.rect(2, 7, 6, 4, '#8a919b'); p.rect(2, 7, 6, 1, '#adb3ba'); p.rect(6, 9, 2, 2, '#6b727e'); },
+    fish: p => { p.rect(12, 11, 3, 2, '#9fb6c8'); p.set(15, 11, '#6a8296'); p.set(15, 13, '#6a8296'); p.set(12, 11, '#dfe8ef'); p.line(12, 10, 12, 11, '#3a2a1a'); },
+    sapling: p => { p.line(3, 11, 3, 6, '#6e4524'); p.rect(1, 4, 5, 3, '#5aa845'); p.set(3, 3, '#7cc45a'); p.rect(2, 11, 3, 2, '#7a4d2a'); },
+  };
+  S.rodTip = [7, -15];
 
   function person(type, body, tool) {
     const pal = { ...PAL0, ...PEOPLE[type] }, p = new Pix(16, 18), dx = 4, dy = 5;
     body.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') p.set(x + dx, y + dy, pal[ch]); }));
-    if (tool === 'axeUp') { p.line(10, 10, 13, 3, '#7a4d2a'); p.rect(12, 1, 3, 3, '#c9ced6'); p.set(14, 3, '#8a9099'); }
-    if (tool === 'axeDown') { p.line(11, 11, 15, 12, '#7a4d2a'); p.rect(14, 12, 2, 3, '#c9ced6'); }
-    if (tool === 'hammerUp') { p.line(10, 10, 12, 5, '#7a4d2a'); p.rect(11, 3, 4, 2, '#8a9099'); }
-    if (tool === 'hammerDown') { p.line(11, 11, 14, 11, '#7a4d2a'); p.rect(14, 10, 2, 4, '#8a9099'); }
-    if (tool === 'log') { p.rect(1, 8, 11, 3, '#8a5a32'); p.rect(1, 10, 11, 1, '#5e3a1f'); p.rect(11, 8, 2, 3, '#d8b67a'); p.set(12, 9, '#a8743f'); }
-    if (tool === 'planks') { p.rect(1, 8, 12, 2, '#c08850'); p.rect(1, 10, 12, 1, '#8e5f34'); }
+    if (tool) TOOLS[tool](p);
     p.outline('#1a120c');
     return { c: p.canvas(), ax: 8, ay: 17 };
   }
   S.people = {};
   for (const t of Object.keys(PEOPLE)) {
+    const pair = (a, b) => [person(t, BODY_B, a), person(t, BODY_B, b)];
+    const walk = item => [person(t, BODY_A, item), person(t, BODY_B, item)];
     S.people[t] = {
-      walk: [person(t, BODY_A), person(t, BODY_B)],
-      carryLog: [person(t, BODY_A, 'log'), person(t, BODY_B, 'log')],
-      carryPlanks: [person(t, BODY_A, 'planks'), person(t, BODY_B, 'planks')],
-      chop: [person(t, BODY_B, 'axeUp'), person(t, BODY_B, 'axeDown')],
-      hammer: [person(t, BODY_B, 'hammerUp'), person(t, BODY_B, 'hammerDown')],
+      walk: walk(), carry: { log: walk('log'), planks: walk('planks'), stone: walk('stone'), fish: walk('fish'), sapling: walk('sapling') },
+      chop: pair('axeUp', 'axeDown'), hammer: pair('hammerUp', 'hammerDown'), pick: pair('pickUp', 'pickDown'),
+      dig: pair('shovelUp', 'shovelDown'), fish: pair('rod', 'rod'),
     };
+  }
+
+  // ---------- Straßen (16 Varianten je nach Nachbarn) ----------
+  // Bits: 1 = x+1, 2 = y+1, 4 = x-1, 8 = y-1
+  S.road = [];
+  for (let m = 0; m < 16; m++) {
+    const p = new Pix(32, 16), w = 0.24;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) {
+      if (!diamondIn(x, y)) continue;
+      const a = (x + 0.5 - 16) / 16, b = (y + 0.5) / 8, u = (a + b) / 2, v = (b - a) / 2;
+      const cu = Math.abs(u - 0.5) < w, cv = Math.abs(v - 0.5) < w;
+      const on = (cu && cv) || (cv && ((m & 1 && u > 0.5) || (m & 4 && u < 0.5))) || (cu && ((m & 2 && v > 0.5) || (m & 8 && v < 0.5)));
+      if (!on) continue;
+      const r = R();
+      p.set(x, y, r < 0.18 ? '#8f8a80' : r < 0.3 ? '#a8a296' : r < 0.4 ? '#9a7650' : '#b8946a');
+    }
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) // dunkler Rand
+      if (!p.get(x, y) && diamondIn(x, y) && (p.get(x + 1, y) || p.get(x - 1, y) || p.get(x, y + 1) || p.get(x, y - 1))) p.set(x, y, '#6e5a3a');
+    S.road.push(p.canvas());
   }
 
   // ---------- Icons für die Oberfläche ----------
@@ -428,6 +523,12 @@
       p.line(3, 11, 9, 5, '#7a4d2a'); p.line(4, 11, 10, 5, '#5e3a1f');
       p.rect(7, 1, 6, 4, '#8a9099'); p.rect(7, 1, 6, 1, '#c9ced6');
     }),
+    fish: icon(p => {
+      p.poly([[1, 7], [5, 3], [10, 4], [12, 7], [10, 10], [5, 11]], '#9fb6c8'); p.line(3, 8, 10, 8, '#6a8296');
+      p.poly([[11, 7], [14, 3], [14, 11]], '#6a8296'); p.set(9, 6, '#1a1a1a'); p.set(4, 5, '#dfe8ef');
+    }),
+    forester: icon(p => { p.line(7, 13, 7, 7, '#6e4524'); blobs(p, [{ x: 7, y: 5, r: 4.5 }], ['#2d6a2c', '#3f8a35', '#5aa845', '#7cc45a']); }),
+    road: icon(p => { p.poly([[1, 13], [5, 1], [9, 1], [13, 13]], '#b8946a'); p.line(7, 3, 7, 4, '#f3e6c4'); p.line(7, 7, 7, 8, '#f3e6c4'); p.line(7, 11, 7, 12, '#f3e6c4'); }),
     sound: icon(p => { p.rect(2, 5, 3, 4, '#ddd'); p.poly([[5, 5], [9, 1], [9, 13], [5, 9]], '#ddd'); }),
     mute: icon(p => { p.rect(2, 5, 3, 4, '#888'); p.poly([[5, 5], [9, 1], [9, 13], [5, 9]], '#888'); p.line(10, 4, 13, 10, '#e05050'); }),
   };

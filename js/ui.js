@@ -45,6 +45,11 @@
       c.onclick = () => { if (!ok) { G.sfx('error'); return; } G.sfx('click'); show(menu, false); startPlacing(type); };
       cards.appendChild(c);
     }
+    const r = document.createElement('button'); // Straße
+    r.className = 'card';
+    r.innerHTML = `<img class="prev" src="${S.road[5].toDataURL()}" alt=""><div class="ctext"><b>Straße</b><small>Auf Straßen laufen alle Figuren schneller. Kostenlos.</small></div>`;
+    r.onclick = () => { G.sfx('click'); show(menu, false); startRoad(); };
+    cards.appendChild(r);
   }
 
   // ---------- Platzieren ----------
@@ -67,13 +72,46 @@
     if (!b) { G.sfx('error'); hint.textContent = 'Hier kann nicht gebaut werden.'; return; }
     ui.cancelPlacing(); st.selected = b; openInfo(b);
   }
-  ui.cancelPlacing = () => { ui.placing = null; show(placeBar, false); show($('buildBtn'), true); };
-  $('placeOk').onclick = confirmPlace;
+  ui.cancelPlacing = () => { ui.placing = null; ui.road = null; show(placeBar, false); show($('buildBtn'), true); };
+  $('placeOk').onclick = () => (ui.road ? confirmRoad() : confirmPlace());
+
+  // ---------- Straßen bauen ----------
+  function startRoad() {
+    ui.road = { start: null, path: null, bad: null }; st.selected = null;
+    show($('buildBtn'), false); show(placeBar, true); $('placeOk').disabled = true;
+    hint.textContent = 'Tippe auf den Startpunkt der Straße.';
+  }
+  function roadTap(x, y) {
+    const r = ui.road; r.bad = null;
+    if (!r.start) {
+      if (!W.canRoad(x, y)) { r.bad = [x, y]; G.sfx('error'); hint.textContent = 'Hier geht keine Straße. Wähle ein freies Feld ohne Baum oder Fels.'; return; }
+      r.start = [x, y]; r.path = [[x, y]]; G.sfx('click');
+      hint.textContent = 'Tippe jetzt auf den Endpunkt. Mit ✓ wird die Straße gebaut.';
+    } else roadEnd(x, y, true);
+    $('placeOk').disabled = !r.path;
+  }
+  function roadEnd(x, y, sound) {
+    const r = ui.road, p = W.findRoadPath(r.start[0], r.start[1], x, y);
+    if (p && p.length <= 40) { r.path = p; r.bad = null; if (sound) G.sfx('click'); hint.textContent = `Straße mit ${p.length} Feldern. Mit ✓ bauen.`; }
+    else { r.bad = [x, y]; if (sound) { G.sfx('error'); hint.textContent = 'Bis dorthin kann keine Straße gebaut werden.'; } }
+  }
+  function confirmRoad() {
+    const r = ui.road; if (!r || !r.path) return;
+    G.buildRoad(r.path);
+    const last = r.path[r.path.length - 1];
+    r.start = last; r.path = [last];
+    hint.textContent = 'Straße gebaut! Tippe auf ein weiteres Ziel, um sie zu verlängern, oder ✕ zum Beenden.';
+  }
   $('placeCancel').onclick = () => { G.sfx('click'); ui.cancelPlacing(); };
 
-  ui.hover = (sx, sy) => { if (ui.placing) setPlace(...W.toTile(...G.screenToWorld(sx, sy))); };
+  ui.hover = (sx, sy) => {
+    const t = W.toTile(...G.screenToWorld(sx, sy));
+    if (ui.placing) setPlace(...t);
+    else if (ui.road && ui.road.start) { roadEnd(...t, false); $('placeOk').disabled = !ui.road.path; }
+  };
   ui.tap = (sx, sy, type) => {
     const [tx, ty] = W.toTile(...G.screenToWorld(sx, sy));
+    if (ui.road) { roadTap(tx, ty); return; }
     if (ui.placing) {
       setPlace(tx, ty);
       if (type === 'mouse' && ui.placing.valid) confirmPlace();
@@ -98,13 +136,14 @@
       h += `<small>Herz deiner Siedlung. Hier wohnen Bewohner und Handwerker.</small></div></div>
         <div class="row">${icon('resident')} Freie Bewohner: <b>${st.residents}</b></div>
         <div class="row">${icon('builder')} Freie Handwerker: <b>${st.builders}</b></div>
-        <div class="row">${icon('wood')} Holz: <b>${st.res.wood}</b> &nbsp; ${icon('stone')} Stein: <b>${st.res.stone}</b></div>`;
+        <div class="row">${Object.keys(G.RESOURCES).map(k => `${icon(k)} ${G.RESOURCES[k].name}: <b>${st.res[k]}</b>`).join(' &nbsp; ')}</div>`;
     } else {
       h += `<small>${b.status || ''}</small></div></div>`;
       if (b.state === 'site') h += `<div class="bar"><i style="width:${Math.round(b.progress * 100)}%"></i></div><div class="row">Baufortschritt: <b>${Math.round(b.progress * 100)}%</b></div>`;
       else {
-        h += `<div class="row">${icon('resident')} Arbeiter: <b>${b.workerHome ? 'Holzfäller' : b.worker ? 'zieht ein…' : 'keiner'}</b></div>`;
-        h += `<div class="row">${icon('wood')} Geliefertes Holz: <b>${b.produced}</b></div>`;
+        h += `<div class="row">${icon('resident')} Arbeiter: <b>${b.workerHome ? def.jobName : b.worker ? 'zieht ein…' : 'keiner'}</b></div>`;
+        h += def.produces ? `<div class="row">${icon(def.produces)} Geliefert: <b>${b.produced} ${G.RESOURCES[def.produces].name}</b></div>`
+          : `<div class="row">${icon('forester')} Gepflanzte Bäume: <b>${b.produced}</b></div>`;
       }
     }
     if (info._h !== h) { $('infoBody').innerHTML = h; info._h = h; }

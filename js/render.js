@@ -28,11 +28,19 @@
     ctx.beginPath(); ctx.ellipse(Math.round(wx), Math.round(wy), 4, 2, 0, 0, Math.PI * 2); ctx.fill();
     let frames, f;
     if (u.path.length) {
-      frames = u.carry === 'log' ? set.carryLog : u.carry === 'planks' ? set.carryPlanks : set.walk;
+      frames = (u.carry && set.carry[u.carry]) || set.walk;
       f = Math.floor(u.anim * 7) % 2;
-    } else if (u.action === 'chop') { frames = set.chop; f = Math.floor(u.timer / 0.4) % 2 === 0 ? 1 : 0; }
-    else if (u.action === 'hammer') { frames = set.hammer; f = Math.floor(u.timer / 0.45) % 2 === 0 ? 1 : 0; }
-    else { frames = set.walk; f = 1; }
+    } else if (set[u.action] && u.action !== 'walk') {
+      const step = u.action === 'hammer' ? 0.45 : G.JOBS[u.kind].step;
+      frames = set[u.action]; f = Math.floor(u.timer / step) % 2 === 0 ? 1 : 0;
+      if (u.action === 'fish' && u.target) { // Angelschnur und Schwimmer
+        const [bx, by] = W.toWorld(u.target.water[0] + 0.5, u.target.water[1] + 0.5);
+        const tx = Math.round(wx + S.rodTip[0] * u.face), ty = Math.round(wy + S.rodTip[1]), bob = Math.round(by + Math.sin(st.time * 4) * 0.8 - 2);
+        ctx.strokeStyle = 'rgba(240,240,240,0.7)'; ctx.lineWidth = 0.5;
+        ctx.beginPath(); ctx.moveTo(tx + 0.5, ty + 0.5); ctx.quadraticCurveTo((tx + bx) / 2, Math.max(ty, bob) + 3, bx, bob); ctx.stroke();
+        ctx.fillStyle = '#e04040'; ctx.fillRect(Math.round(bx), bob - 1, 2, 1); ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(bx), bob, 2, 1);
+      }
+    } else { frames = set.walk; f = 1; }
     const s = frames[f];
     if (u.face < 0) {
       ctx.save(); ctx.translate(Math.round(wx), 0); ctx.scale(-1, 1);
@@ -42,9 +50,11 @@
 
   function drawNature(n) {
     const [wx, wy] = W.toWorld(n.x + 0.5, n.y + 0.5);
-    if (n.kind === 'rock') return spr(S.rocks[n.v], wx, wy);
+    if (n.kind === 'rock') return spr(n.amount > 3 ? S.bigRocks[n.v] : S.rocks[n.v], wx, wy);
     if (n.kind === 'bush') return spr(S.bush, wx, wy);
     if (n.state === 'stump') return spr(S.stump, wx, wy);
+    if (n.state === 'sapling') return spr(S.sapling, wx, wy);
+    if (n.state === 'young') return spr(S.young[n.v < 3 ? 1 : 0], wx, wy);
     const t = S.trees[n.v];
     if (n.state === 'falling') {
       spr(S.stump, wx, wy);
@@ -63,10 +73,10 @@
     if (b.state === 'done') {
       spr(S.buildings[b.type], tx, ty);
       if (b.type === 'hq') drawFlag(tx + S.flagTop[0], ty + S.flagTop[1]);
-      if (b.type === 'lumberjack' && b.workerHome && b.worker && b.worker.hidden) drawSmoke(b, tx, ty);
+      if (b.type !== 'hq' && b.workerHome && b.worker && b.worker.hidden) drawSmoke(b, tx, ty);
       return;
     }
-    const st2 = S.sites[b.type], p = b.progress;
+    const st2 = S.sites.small, p = b.progress;
     if (p < 0.3) spr(st2[0], tx, ty);
     else {
       spr(st2[1], tx, ty);
@@ -120,6 +130,7 @@
   const okDia = S.diamond('#7dff7a', 1), badDia = S.diamond('#ff5a5a', 1);
 
   G.render = function () {
+    if (W.terrainDirty) W.buildTerrain();
     if (W.fogDirty) W.buildFog();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#0c111d'; ctx.fillRect(0, 0, cvs.width, cvs.height);
@@ -137,6 +148,17 @@
       ctx.drawImage(d, Math.round(tx - d.width / 2), Math.round(ty));
       const def = G.BUILDINGS[sel.type];
       if (def.workRadius) radiusEllipse(...G.buildingCenter(sel), def.workRadius, 'rgba(255,230,120,0.8)');
+    }
+    const rd = G.ui && G.ui.road;
+    if (rd) { // Straßen-Vorschau
+      if (rd.path) {
+        ctx.globalAlpha = 0.75;
+        for (const [x, y] of rd.path) { const [tx, ty] = W.tileTop(x, y); ctx.drawImage(S.road[15], tx - 16, ty); }
+        ctx.globalAlpha = 1;
+        for (const [x, y] of rd.path) { const [tx, ty] = W.tileTop(x, y); ctx.drawImage(okDia, tx - 16, ty); }
+      }
+      if (rd.start) { const [tx, ty] = W.tileTop(...rd.start); ctx.drawImage(selDia[1], tx - 16, ty); }
+      if (rd.bad) { const [tx, ty] = W.tileTop(...rd.bad); ctx.drawImage(badDia, tx - 16, ty); }
     }
     const pl = G.ui && G.ui.placing;
     if (pl && pl.x != null) {
