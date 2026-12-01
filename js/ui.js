@@ -263,7 +263,8 @@
       } else h += `<div class="row"><small>Höchste Stufe erreicht.</small></div>`;
     } else if (def.house && b.state === 'done') {
       const T = def.tiers[b.tier - 1], nd = G.houseNeeds(), ok = v => (v ? '<b class="okn">✓</b>' : '<b class="bad">✗</b>');
-      h += `<small>${T.name} – ${G.houseSlots(b)} Wohnplätze</small></div></div>`;
+      h += `<small>${T.name} – ${G.houseSlots(b)} Wohnplätze</small></div></div>
+        <div class="row">${icon('resident')} Freie Bewohner hier: <b>${b.idle}</b> <small>(arbeiten als Träger oder übernehmen neue Arbeitsplätze)</small></div>`;
       if (b.tier === 1) {
         h += `<div class="row">Zum <b>Bürgerhaus</b> (6 Plätze, schaltet Schäferei und Weberei frei) braucht es im Lager:</div>
           <div class="row">${ok(nd.bread)} ${icon('bread')} Brot &nbsp; ${ok(nd.food2)} ${icon('cheese')}/${icon('meat')} Käse oder Fleisch &nbsp; ${ok(nd.beer)} ${icon('beer')} Bier</div>

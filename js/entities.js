@@ -125,6 +125,9 @@
 
   // ---------- Lager (Hauptquartier & Lagerhäuser) ----------
   const storages = () => st.buildings.filter(b => G.BUILDINGS[b.type].storage && b.state === 'done');
+  // Wohnorte freier Bewohner: Lager und fertige Wohnhäuser
+  const homes = () => st.buildings.filter(b => b.state === 'done' && (G.BUILDINGS[b.type].storage || G.BUILDINGS[b.type].house));
+  const nearestHome = (b, test = () => true) => homes().filter(test).sort((a, c) => dist(a, b) - dist(c, b))[0];
   const nearestStorage = (b, test = () => true) => storages().filter(test).sort((a, c) => dist(a, b) - dist(c, b))[0];
   const lvl = b => G.BUILDINGS[b.type].levels[b.level - 1];
   G.storageLevel = lvl;
@@ -144,14 +147,15 @@
     G.sfx('place'); dust(b, 10);
     return true;
   };
-  G.freeResidents = () => storages().reduce((a, b) => a + b.idle, 0);
+  G.freeResidents = () => homes().reduce((a, b) => a + b.idle, 0);
   G.freeDonkeys = () => storages().reduce((a, b) => a + b.donk, 0);
   G.totalDonkeys = () => G.freeDonkeys() + st.units.filter(u => u.kind === 'donkey').length;
   G.population = () => G.freeResidents() + st.builders + st.units.filter(u => u.kind !== 'donkey').length;
   G.waiting = k => st.buildings.reduce((a, b) => a + (G.BUILDINGS[b.type].produces === k ? b.out : 0), 0);
   // Figur kehrt zum nächsten Lager zurück und ist dort wieder frei
   function goStore(u, from) {
-    const s = nearestStorage(from || { x: u.x, y: u.y, size: 0 }) || st.hq;
+    const near = from || { x: u.x, y: u.y, size: 0 };
+    const s = (u.kind === 'donkey' ? nearestStorage(near) : nearestHome(near)) || st.hq;
     const done = () => {
       removeUnit(u);
       const t = alive(s) ? s : st.hq;
@@ -205,6 +209,7 @@
       W.reveal(b.x + b.size / 2, b.y + b.size / 2, def.sight);
       G.sfx('done'); dust(b, 16); floatText(b, 'Fertig!', '#ffe38a');
       if (def.animal) for (let i = 0; i < def.animals; i++) spawnHerd(b);
+      if (def.house) moveInto(b, def.tiers[0].slots);
       goStore(u, b);
     }
   }
@@ -212,7 +217,7 @@
   // ---------- Bewohner ziehen ein ----------
   // Bewohner zieht ein und nimmt 1 Werkzeug mit. Rückgabe: Grund, falls es nicht geht
   function assignResident(b) {
-    const s = nearestStorage(b, o => o.idle > 0); if (!s) return 'worker';
+    const s = nearestHome(b, o => o.idle > 0); if (!s) return 'worker';
     if (avail('tools') < 1) return 'tool';
     const u = spawn('resident', s);
     if (!enter(u, b, () => moveIn(u, b))) { removeUnit(u); return 'worker'; }
@@ -249,7 +254,7 @@
   }
   // Beginnt einen Transport von src nach dst. false = kein Träger frei
   function startTransport(src, dst, k, room, slot = k) {
-    const ds = nearestStorage(src.b, o => o.donk > 0), rs = nearestStorage(src.b, o => o.idle > 0);
+    const ds = nearestStorage(src.b, o => o.donk > 0), rs = nearestHome(src.b, o => o.idle > 0);
     const useDonkey = ds && (!rs || dist(ds, src.b) <= dist(rs, src.b) + 4);
     const home = useDonkey ? ds : rs; if (!home) return false;
     const n = Math.max(1, Math.min(useDonkey ? CFG.DONKEY_LOAD : 1, src.n, room));
@@ -640,6 +645,13 @@
   }
 
   // ---------- Wohnhäuser: Aufstieg zum Bürgerhaus & Bedürfnisse ----------
+  // Neue Bewohner ziehen ins Haus (nur so viele, wie die Wohnplätze erlauben)
+  function moveInto(b, n) {
+    n = Math.max(0, Math.min(n, G.popCap() - G.population()));
+    if (!n) return;
+    b.idle += n; st.stats.movedIn = (st.stats.movedIn || 0) + n;
+    floatText(b, `${n} Bewohner ziehen ein!`, '#bfe7a0'); G.sfx('done');
+  }
   const has = k => avail(k) > 0;
   const take = k => { st.res[k]--; };
   G.houseNeeds = () => ({ bread: has('bread'), food2: has('cheese') || has('meat'), beer: has('beer'), cloth: has('cloth') });
@@ -658,12 +670,15 @@
           take('bread'); take(has('cheese') ? 'cheese' : 'meat'); take('beer');
           b.tier = 2; b.unmet = 0; b.cloth = false;
           G.sfx('done'); dust(b, 14); floatText(b, 'Bürgerhaus!', '#e8c0ff');
+          moveInto(b, def.tiers[1].slots - def.tiers[0].slots);
         }
       } else if (b.needT >= CFG.HOUSE_NEED) {
         b.needT = 0;
         if (nd.bread && nd.food2 && nd.beer) { take('bread'); take(has('cheese') ? 'cheese' : 'meat'); take('beer'); b.unmet = 0; }
         else b.unmet++;
+        const hadCloth = b.cloth;
         b.cloth = nd.cloth; if (b.cloth) take('cloth');
+        if (b.cloth && !hadCloth) moveInto(b, 2);
         if (b.unmet >= 2) { b.tier = 1; b.unmet = 0; b.cloth = false; floatText(b, 'Bürger ziehen aus', '#ff9a7a'); }
       }
     }
@@ -709,7 +724,7 @@
     for (const [r, v] of Object.entries(def.cost || {})) st.res[r] += Math.floor(v * k);
     for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) W.buildingAt[W.idx(b.x + i, b.y + j)] = -1;
     st.buildings.splice(st.buildings.indexOf(b), 1);
-    if (def.storage) { st.hq.idle += b.idle; st.hq.donk += b.donk; }
+    if (def.storage || def.house) { st.hq.idle += b.idle; st.hq.donk += b.donk; }
     for (const [i, n] of W.nature) if (n.kind === 'field' && n.owner === b.id) W.nature.delete(i);
     st.animals = st.animals.filter(a => a.owner !== b.id);
     if (b.builder && st.units.includes(b.builder)) sendHome(b.builder);

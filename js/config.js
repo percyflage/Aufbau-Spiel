@@ -162,7 +162,7 @@ G.BUILDINGS = {
     job: 'brewer', jobName: 'Brauer', produces: 'beer', inputs: { wheat: 1, water: 1 }, workTime: 9, restTime: 1.5,
   },
   house: {
-    name: 'Wohnhaus', cat: 'living', desc: 'Bauernhaus mit 4 Wohnplätzen. Mit Brot, Käse oder Fleisch und Bier im Lager wird es zum Bürgerhaus (6 Plätze).',
+    name: 'Wohnhaus', cat: 'living', desc: 'Sobald es fertig ist, ziehen 4 neue Bewohner ein. Mit Brot, Käse oder Fleisch und Bier im Lager wird es zum Bürgerhaus (+2 Bewohner).',
     size: 1, sight: 3, buildable: true, cost: { wood: 3, stone: 1 }, buildTime: 10, house: true,
     tiers: [{ name: 'Bauernhaus', slots: 4 }, { name: 'Bürgerhaus', slots: 6, upCost: { wood: 2, stone: 1 } }],
   },
@@ -225,7 +225,7 @@ G.QUESTS = [
     done: s => hasDone(s, 'well') },
   { text: 'Baue eine Bäckerei und backe 5 Brot.', goal: 5,
     progress: s => s.stats.bread, done: s => s.stats.bread >= 5 },
-  { text: 'Baue ein Wohnhaus, damit mehr Bewohner Platz haben.',
+  { text: 'Baue ein Wohnhaus. Sobald es fertig ist, ziehen 4 neue Bewohner ein.',
     done: s => hasDone(s, 'house') },
   { text: 'Satte Arbeiter schaffen mehr. Mit genug Nahrung und freien Wohnplätzen kommt ein neuer Bewohner.',
     done: s => s.stats.born >= 1 },

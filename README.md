@@ -70,8 +70,8 @@ Im Baumenü sind die Gebäude in vier Kategorien sortiert: **Baumaterial**, **Na
 **Gebirge:** Im Norden liegt ein Gebirge mit je 3 Erz- und Kohleadern. Minen gehen nur dort und brauchen Nahrung.
 **Pausieren:** Jeder Betrieb lässt sich im Infofenster pausieren – er bekommt dann auch keine Zutaten mehr.
 
-**Wohnen (Anno-Stil):** Wohnhäuser geben 4 Plätze (Bauernhaus). Liegen Brot, Käse oder Fleisch und Bier im Lager, steigt ein Haus
-für 2 Holz + 1 Stein zum Bürgerhaus auf (6 Plätze). Bürger verbrauchen alle 2 min je 1 Brot, Käse/Fleisch und Bier – fehlt das
+**Wohnen (Anno-Stil):** Ist ein Wohnhaus fertig, ziehen sofort 4 neue Bewohner ein. Sie wohnen dort und arbeiten von dort aus als Träger oder übernehmen neue Arbeitsplätze (Bauernhaus). Liegen Brot, Käse oder Fleisch und Bier im Lager, steigt ein Haus
+für 2 Holz + 1 Stein zum Bürgerhaus auf (+2 Bewohner, 6 Plätze). Bürger verbrauchen alle 2 min je 1 Brot, Käse/Fleisch und Bier – fehlt das
 zweimal, ziehen sie aus. Mit Stoff bekommt ein Bürgerhaus 2 Plätze mehr. Das erste Bürgerhaus schaltet Schäferei und Weberei frei.
 
 **Träger wie bei Siedler:** Fertige Waren bleiben am Betrieb liegen (max. 6). Freie Bewohner holen sie als Träger ab und bringen sie
