@@ -295,12 +295,16 @@
       }
     }
     if (b.storeFull && b.out > 0) h += `<div class="row"><b class="bad">Lager voll!</b>&nbsp;Baue das Lager aus oder ein neues Lagerhaus.</div>`;
-    if (def.job && b.state === 'done') h += `<button class="btn small pausebtn" id="infoPause">${b.paused ? '▶ Fortsetzen' : '⏸ Pausieren'}</button>`;
+    if (def.job && b.state === 'done') h += `<div class="ibtns"><button class="btn small prio ${b.prio ? 'on' : ''}" id="infoPrio">${b.prio ? '★ Vorrang an' : '☆ Vorrang'}</button>
+      <button class="btn small" id="infoPause">${b.paused ? '▶ Fortsetzen' : '⏸ Pausieren'}</button></div>
+      <div class="row"><small>${b.prio ? 'Wird zuerst beliefert und zuerst mit Arbeitern besetzt.' : b.paused ? 'Pausiert: Arbeiter und Werkzeug sind wieder frei.' : 'Vorrang: zuerst beliefern und besetzen. Pause: Arbeiter und Werkzeug werden frei.'}</small></div>`;
     if (b.type !== 'hq') h += `<button class="btn danger" id="infoDemolish">${info._confirm === b.id ? 'Sicher? Nochmal tippen' : 'Abreißen'}</button>`;
     if (info._h !== h) {
       $('infoBody').innerHTML = h; info._h = h;
       const pb = $('infoPause');
-      if (pb) pb.onclick = () => { b.paused = !b.paused; G.sfx('click'); updateInfo(); };
+      if (pb) pb.onclick = () => { G.setPaused(b, !b.paused); G.sfx('click'); updateInfo(); };
+      const prb = $('infoPrio');
+      if (prb) prb.onclick = () => { b.prio = !b.prio; G.sfx('click'); updateInfo(); };
       const upb = $('infoUpgrade');
       if (upb) upb.onclick = () => { if (G.upgradeStorage(b)) updateInfo(); else G.sfx('error'); };
       const btn = $('infoDemolish');

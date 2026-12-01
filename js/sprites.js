@@ -122,9 +122,42 @@
     }
   }));
   S.sand = [0, 1].map(() => tile('#e2c47e', '#cfab64', '#efd99c'));
-  S.mountain = [0, 1].map(() => tile('#7f766c', '#686058', '#958b80', p => {
-    for (let k = 0; k < 4; k++) { const x = 6 + Math.floor(R() * 20), y = 4 + Math.floor(R() * 8); if (diamondIn(x, y)) { p.set(x, y, '#4e4842'); p.set(x + 1, y, '#a89e92'); } }
-  }));
+  S.mountain = [0, 1, 2].map(i => {
+    const p = new Pix(32, 16), pal = ['#5e5750', '#6f675f', '#80776d', '#91877b', '#a39a8c'], ph = i * 1.7;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) {
+      if (!diamondIn(x, y)) continue;
+      const a = (x + 0.5 - 16) / 16, b = (y + 0.5) / 8, u = (a + b) / 2, v = (b - a) / 2;
+      // schräge Gesteinsplatten: hell zur Lichtseite, dunkel in den Fugen
+      const slab = Math.sin(u * 7 + ph) * 0.6 + Math.sin(v * 9 + ph * 2) * 0.4;
+      let t = 2 + slab * 1.3 + (bayer(x, y) - 0.5) * 0.9;
+      if (Math.abs(Math.sin(u * 7 + ph)) < 0.08) t -= 1.4; // Fuge
+      p.set(x, y, pal[Math.max(0, Math.min(4, Math.round(t)))]);
+    }
+    for (let k = 0; k < 5; k++) { // Geröll
+      const x = 5 + Math.floor(R() * 22), y = 3 + Math.floor(R() * 10);
+      if (diamondIn(x, y) && diamondIn(x + 1, y + 1)) { p.set(x, y, '#b8ae9f'); p.set(x + 1, y, '#a39a8c'); p.set(x, y + 1, '#4e4842'); p.set(x + 1, y + 1, '#4e4842'); }
+    }
+    for (let k = 0; k < (i === 2 ? 3 : 1); k++) { // trockene Grasbüschel
+      const x = 8 + Math.floor(R() * 16), y = 5 + Math.floor(R() * 6);
+      if (diamondIn(x, y)) { p.set(x, y, '#8a9a4a'); p.set(x + 1, y - 1, '#a8b85a'); p.set(x - 1, y - 1, '#6e7e3a'); }
+    }
+    return p.canvas();
+  });
+  // Felswand an der Kante Gebirge -> Gras (wirkt wie eine Hochebene)
+  function rockFace(right) {
+    const p = new Pix(32, 26);
+    const pts = right ? [[16, 16], [32, 8], [32, 16], [16, 24]] : [[0, 8], [16, 16], [16, 24], [0, 16]];
+    p.poly(pts, (x, y) => {
+      const yy = right ? y - (16 - (x - 16) / 2) : y - (8 + x / 2);
+      if (yy < 1) return right ? '#a39a8c' : '#b8ae9f';
+      const crack = (x * 7 + Math.floor(yy / 3) * 3) % 9 === 0;
+      if (crack) return '#3e3934';
+      const t = (right ? 0 : 1) + (yy < 4 ? 1 : 0) + (bayer(x, y) < 0.3 ? 1 : 0);
+      return ['#4e4842', '#5e5750', '#6f675f', '#80776d'][Math.min(3, t)];
+    });
+    return p.canvas();
+  }
+  S.rockR = rockFace(true); S.rockL = rockFace(false);
   function water(base, dark, light) {
     return tile(base, dark, base, p => {
       for (let k = 0; k < 3; k++) {
@@ -242,18 +275,43 @@
     p.outline('#262a31');
     return { c: p.canvas(), ax: 9, ay: 12 };
   });
-  S.peaks = [0, 1].map(i => {
-    const p = new Pix(30, 34), w = i ? 13 : 11, top = i ? 4 : 8;
-    for (let y = top; y < 32; y++) {
-      const hw = (y - top) / (32 - top) * w;
-      for (let x = Math.floor(15 - hw); x <= Math.ceil(15 + hw); x++) {
-        const t = (x - (15 - hw)) / (2 * hw + 0.01) + (bayer(x, y) - 0.5) * 0.25;
-        p.set(x, y, y < top + 6 + (x % 3) ? (t < 0.6 ? '#f4f6f8' : '#c8d0d8') : t < 0.35 ? '#a39a90' : t < 0.65 ? '#857c72' : '#615a52');
+  function massif(seed, W, H, peaks, snowAt) {
+    const r = rng(seed), p = new Pix(W, H + 4), base = H + 1;
+    // Höhenprofil aus mehreren Spitzen, leicht unregelmäßig
+    const hs = [];
+    for (let x = 0; x < W; x++) {
+      let h = 0;
+      for (const [px, ph, pw] of peaks) { const d = Math.max(0, 1 - Math.abs(x + 0.5 - px) / pw); h = Math.max(h, ph * (d < 0.35 ? d / 0.35 * 0.55 : 0.55 + (d - 0.35) / 0.65 * 0.45)); }
+      hs.push(h + (h > 4 && r() < 0.3 ? -1 : 0));
+    }
+    const light = ['#4e4842', '#5e5750', '#6f675f', '#80776d', '#958b7e', '#a99f90', '#bdb3a4'];
+    const snow = ['#9aa5b2', '#b4bec9', '#d3dbe3', '#eef2f6', '#ffffff'];
+    for (let x = 0; x < W; x++) {
+      const h = hs[x]; if (h < 1) continue;
+      const slope = ((hs[x + 1] ?? 0) - (hs[x - 1] ?? 0)) / 2; // >0: Hang zeigt nach links (Licht)
+      const lit = Math.max(0, Math.min(1, 0.45 + slope * 0.35));
+      for (let y = Math.floor(base - h); y <= base; y++) {
+        const depth = (y - (base - h)) / Math.max(1, h); // 0 oben … 1 unten
+        let t = lit * 5 + 1 - depth * 1.2 + (bayer(x, y) - 0.5) * 0.9;
+        if (Math.floor((y - (base - h)) / 5) % 2 === 1 && lit > 0.5 && (x + y) % 4 === 0) t -= 1.2; // Gesteinsbänder
+        const snowLine = base - snowAt - ((x * 7) % 3);
+        if (y < snowLine && depth < 0.55) p.set(x, y, snow[Math.max(0, Math.min(4, Math.round(lit * 4 + (bayer(x, y) - 0.5) * 0.8)))]);
+        else p.set(x, y, light[Math.max(0, Math.min(6, Math.round(t)))]);
       }
     }
-    p.outline('#2a2622');
-    return { c: p.canvas(), ax: 15, ay: 31 };
-  });
+    for (let k = 0; k < W; k++) { // Geröll am Fuß
+      const x = Math.floor(r() * W), y = base - Math.floor(r() * 3);
+      if (p.get(x, y)) p.set(x, y, r() < 0.5 ? '#c8bfb2' : '#3e3934');
+    }
+    p.outline('#26221e');
+    return { c: p.canvas(), ax: Math.round(W / 2), ay: base };
+  }
+  S.peaks = [
+    massif(11, 38, 30, [[18, 29, 19]], 19),
+    massif(23, 42, 28, [[14, 26, 14], [28, 21, 14]], 17),
+    massif(37, 30, 20, [[15, 19, 15]], 14),
+    massif(51, 42, 34, [[18, 33, 18], [30, 22, 12]], 21),
+  ];
   S.veins = {};
   for (const [k, cols] of [['ore', ['#b0602a', '#e08a40']], ['coal', ['#141418', '#2e2e34']]]) {
     const p = new Pix(22, 18);
@@ -527,6 +585,25 @@
       [x, y] = P(1.0, 0.8, 0); p.rect(x - 2, y - 5, 5, 5, '#ece6d8'); p.rect(x - 1, y - 6, 3, 1, '#c8c0b0');
     },
   });
+  const warehouse2 = () => hut({ // Stufe 2: größeres Fachwerk-Lager mit Lastenaufzug
+    roof: ['#9c4a2e', '#b45a3a', '#8a4026', '#6d3020', '#7a3624', '#4e2216'], wall: ['#a87850', '#8a5e3a', '#7a5434', '#5e4028'], wallH: 18, ridge: 30,
+    extras(p, P) {
+      let [x, y] = P(1.0, 0.25, 0); crate(p, x, y); [x, y] = P(1.0, 0.25, 5); crate(p, x, y);
+      [x, y] = P(1.0, 0.5, 0); barrel(p, x, y); [x, y] = P(1.0, 0.72, 0); crate(p, x, y);
+      [x, y] = P(1.02, 0.85, 0); p.rect(x - 2, y - 5, 5, 5, '#ece6d8'); p.rect(x - 3, y - 3, 3, 3, '#e0d8c4');
+      const [bx, by] = P(0.86, 0.5, 26); p.line(bx, by, bx + 6, by + 3, '#5e3a1f'); p.line(bx + 6, by + 3, bx + 6, by + 12, '#cfcfcf'); p.rect(bx + 4, by + 12, 5, 4, '#b07a45');
+    },
+  });
+  const warehouse3 = () => hut({ // Stufe 3: großes Steinlager mit Kran und Fahne
+    roof: ['#4e6a84', '#62809c', '#445c74', '#34485c', '#3c5268', '#24323e'], stone: true, wallH: 22, ridge: 35,
+    extras(p, P) {
+      for (const [v, h] of [[0.2, 0], [0.42, 0], [0.64, 0], [0.31, 5], [0.53, 5]]) { const [x, y] = P(1.02, v, h); crate(p, x, y); }
+      const [bx, by] = P(1.02, 0.88, 0); barrel(p, bx, by);
+      const [cx, cy] = P(0.18, 0.9, 0); p.line(cx, cy, cx, cy - 30, '#6e4524'); p.line(cx + 1, cy, cx + 1, cy - 30, '#4e2f17'); // Kran
+      p.line(cx, cy - 30, cx - 9, cy - 26, '#8e5f34'); p.line(cx - 9, cy - 26, cx - 9, cy - 16, '#cfcfcf'); p.rect(cx - 11, cy - 16, 5, 4, '#b07a45');
+      const [fx, fy] = P(0.5, 0.5, 35); p.line(fx, fy, fx, fy - 8, '#3a2a1a'); p.rect(fx + 1, fy - 8, 5, 3, '#2f6fd1'); p.rect(fx + 1, fy - 7, 5, 1, '#f1d36a');
+    },
+  });
   const hunterHut = () => hut({
     roof: ['#3d5a2a', '#4e6e36', '#355024', '#26391a', '#2c421e', '#1c2a12'], wall: ['#8e6a46', '#6e4e30', '#6a4e32', '#4e3824'],
     extras(p, P) {
@@ -632,7 +709,7 @@
   });
 
   S.buildings = { hq: hq(), lumberjack: lumberHut(), forester: foresterHut(), quarry: quarryHut(), fisher: fisherHut(),
-    farm: farmHut(), mill: mill(), bakery: bakeryHut(), warehouse: warehouseHut(), hunter: hunterHut(),
+    farm: farmHut(), mill: mill(), bakery: bakeryHut(), warehouse: warehouseHut(), warehouse2: warehouse2(), warehouse3: warehouse3(), hunter: hunterHut(),
     cowfarm: cowfarmHut(), dairy: dairyHut(), donkeyfarm: donkeyHut(),
     coalmine: mine('coal'), oremine: mine('ore'), smelter: smelterHut(), toolsmith: smithHut(), well: wellSprite(), brewery: breweryHut(),
     house: house1(), house2: house2(), sheepfarm: sheepHut(), weaver: weaverHut() };
@@ -838,6 +915,7 @@
     citizen: icon(p => { p.rect(5, 1, 4, 4, '#f0c090'); p.rect(4, 0, 6, 2, '#2a2a2a'); p.rect(3, 6, 8, 5, '#7a3aa0'); p.rect(3, 6, 8, 1, '#e8c040'); p.rect(4, 11, 2, 2, '#3a2a1a'); p.rect(8, 11, 2, 2, '#3a2a1a'); }),
     oreVein: icon(p => { blobs(p, [{ x: 7, y: 8, r: 5.5 }], ['#4f4a46', '#6b645e', '#8a827a']); p.set(5, 6, '#e08a40'); p.set(8, 9, '#e08a40'); p.set(9, 5, '#e08a40'); }),
     coalVein: icon(p => { blobs(p, [{ x: 7, y: 8, r: 5.5 }], ['#4f4a46', '#6b645e', '#8a827a']); p.rect(5, 6, 2, 2, '#141418'); p.rect(8, 9, 2, 1, '#141418'); }),
+    star: icon(p => p.poly([[7, 0], [9, 5], [14, 5], [10, 8], [12, 13], [7, 10], [2, 13], [4, 8], [0, 5], [5, 5]], '#f2c94c')),
     pause: icon(p => { p.rect(3, 2, 3, 10, '#f3e6c4'); p.rect(8, 2, 3, 10, '#f3e6c4'); }),
     demolish: icon(p => { p.line(2, 12, 9, 5, '#7a4d2a'); p.line(3, 12, 10, 5, '#5e3a1f'); p.poly([[6, 3], [10, 1], [13, 4], [11, 8]], '#8a9099'); p.line(1, 1, 5, 5, '#e05050'); p.line(5, 1, 1, 5, '#e05050'); }),
     road: icon(p => { p.poly([[1, 13], [5, 1], [9, 1], [13, 13]], '#b8946a'); p.line(7, 3, 7, 4, '#f3e6c4'); p.line(7, 7, 7, 8, '#f3e6c4'); p.line(7, 11, 7, 12, '#f3e6c4'); }),

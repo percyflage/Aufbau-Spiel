@@ -88,12 +88,13 @@
   function drawBuilding(b) {
     const [tx, ty] = W.tileTop(b.x, b.y);
     if (b.state === 'done') {
-      spr(S.buildings[b.type === 'house' && b.tier === 2 ? 'house2' : b.type], tx, ty);
+      spr(S.buildings[b.type === 'house' && b.tier === 2 ? 'house2' : b.type === 'warehouse' && b.level > 1 ? 'warehouse' + b.level : b.type], tx, ty);
       if (b.type === 'hq') drawFlag(tx + S.flagTop[0], ty + S.flagTop[1]);
       if (b.type === 'mill') drawBlades(tx + S.millHub[0], ty + S.millHub[1], b.angle);
       if (b.type !== 'hq' && b.workerHome && b.worker && b.worker.hidden) drawSmoke(b, tx, ty);
-      if (b.level >= 2) { const [ax, ay] = W.toWorld(b.x + b.size + 0.05, b.y + 0.15); spr(S.annex, ax, ay); }
-      if (b.level >= 3) { const [ax, ay] = W.toWorld(b.x + b.size + 0.35, b.y - 0.3); spr(S.tower, ax, ay); }
+      if (b.type === 'hq' && b.level >= 2) { const [ax, ay] = W.toWorld(b.x + b.size + 0.05, b.y + 0.15); spr(S.annex, ax, ay); }
+      if (b.type === 'hq' && b.level >= 3) { const [ax, ay] = W.toWorld(b.x + b.size + 0.35, b.y - 0.3); spr(S.tower, ax, ay); }
+      if (b.prio) { const img = S.iconImg.star, sp = S.buildings[b.type]; if (img.complete) ctx.drawImage(img, Math.round(tx + 6), Math.round(ty - sp.ay + 2)); }
       if (b.upgrading) bar(tx, ty - S.buildings[b.type].ay - 6, b.upProgress);
       return;
     }
@@ -271,7 +272,7 @@
 
     // Schwebende Texte (Bildschirmkoordinaten)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.font = '600 15px "Pixelify Sans", monospace'; ctx.textAlign = 'center';
+    ctx.font = '700 16px "Atkinson Hyperlegible", sans-serif'; ctx.textAlign = 'center';
     for (const f of st.floaters) {
       const [sx, sy] = G.worldToScreen(f.x, f.y);
       ctx.globalAlpha = Math.min(1, f.life);

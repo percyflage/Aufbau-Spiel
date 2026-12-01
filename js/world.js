@@ -97,7 +97,10 @@
       const i = W.idx(x, y);
       if (ore < 3 && r() < 0.3) { W.nature.set(i, { kind: 'vein', res: 'ore', x, y, amount: G.CFG.VEIN_AMOUNT }); ore++; }
       else if (coal < 3 && r() < 0.3) { W.nature.set(i, { kind: 'vein', res: 'coal', x, y, amount: G.CFG.VEIN_AMOUNT }); coal++; }
-      else if (r() < 0.3) W.nature.set(i, { kind: 'peak', x, y, v: Math.floor(r() * 2) });
+      else {
+        const inner = [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => W.inside(x + dx, y + dy) && W.tiles[W.idx(x + dx, y + dy)] === 3);
+        if (r() < (inner ? 0.5 : 0.12)) W.nature.set(i, { kind: 'peak', x, y, v: Math.floor(r() * 4) });
+      }
     }
   };
 
@@ -181,7 +184,11 @@
     for (let s = 0; s < 2 * N - 1; s++) for (let x = 0; x < N; x++) {
       const y = s - x; if (y < 0 || y >= N || !W.isLand(x, y)) continue;
       const [tx, ty] = W.tileTop(x, y), t = W.tiles[W.idx(x, y)], v = W.variant[W.idx(x, y)];
-      g.drawImage(t === 3 ? S.mountain[v & 1] : t === 2 ? S.grass[v] : S.sand[v & 1], tx - 16, ty);
+      g.drawImage(t === 3 ? S.mountain[v % 3] : t === 2 ? S.grass[v] : S.sand[v & 1], tx - 16, ty);
+      if (t === 3) { // Felswand zum tieferen Land
+        if (W.isLand(x + 1, y) && W.tiles[W.idx(x + 1, y)] !== 3) g.drawImage(S.rockR, tx - 16, ty);
+        if (W.isLand(x, y + 1) && W.tiles[W.idx(x, y + 1)] !== 3) g.drawImage(S.rockL, tx - 16, ty);
+      }
       if (!W.isLand(x + 1, y)) g.drawImage(t === 1 ? S.cliffSandR : S.cliffR, tx - 16, ty);
       if (!W.isLand(x, y + 1)) g.drawImage(t === 1 ? S.cliffSandL : S.cliffL, tx - 16, ty);
       if (W.road[W.idx(x, y)]) g.drawImage(S.road[W.roadMask(x, y)], tx - 16, ty);

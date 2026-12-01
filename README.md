@@ -68,7 +68,8 @@ Im Baumenü sind die Gebäude in vier Kategorien sortiert: **Baumaterial**, **Na
 
 **Werkzeug:** Jeder neue Arbeiter braucht beim Einzug 1 Werkzeug (Start: 8) – außer dem Fischer. Beim Abriss kommt es zurück ins Lager.
 **Gebirge:** Im Norden liegt ein Gebirge mit je 3 Erz- und Kohleadern. Minen gehen nur dort und brauchen Nahrung.
-**Pausieren:** Jeder Betrieb lässt sich im Infofenster pausieren – er bekommt dann auch keine Zutaten mehr.
+**Pausieren:** Jeder Betrieb lässt sich im Infofenster pausieren – Arbeiter und Werkzeug werden dann frei, Zutaten kommen keine mehr.
+**Vorrang (★):** Betriebe mit Vorrang werden zuerst beliefert und zuerst mit Arbeitern besetzt.
 
 **Wohnen (Anno-Stil):** Ist ein Wohnhaus fertig, ziehen sofort 4 neue Bewohner ein. Sie wohnen dort und arbeiten von dort aus als Träger oder übernehmen neue Arbeitsplätze (Bauernhaus). Liegen Brot, Käse oder Fleisch und Bier im Lager, steigt ein Haus
 für 2 Holz + 1 Stein zum Bürgerhaus auf (+2 Bewohner, 6 Plätze). Bürger verbrauchen alle 2 min je 1 Brot, Käse/Fleisch und Bier – fehlt das

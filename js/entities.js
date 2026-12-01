@@ -310,7 +310,7 @@
       for (const k of Object.keys(def.inputs)) {
         const room = CFG.IN_BUFFER * def.inputs[k] - (c.inn[k] || 0) - (c.innInc[k] || 0);
         // Dringlichkeit: je leerer der Vorrat, desto wichtiger
-        if (room > 0) needs.push({ need: true, c, k, room, prio: 1 - fill(c, k) / CFG.IN_BUFFER });
+        if (room > 0) needs.push({ need: true, c, k, room, prio: 1 - fill(c, k) / CFG.IN_BUFFER + (c.prio ? 2 : 0) });
       }
     }
     // Abholen fertiger Waren: je voller der Betrieb, desto wichtiger
@@ -319,7 +319,7 @@
       if (!k || k === 'donkey' || n <= 0) continue;
       const room = storeRoom(k);
       p.storeFull = room <= 0; if (p.storeFull) continue;
-      needs.push({ need: false, p, k, n, room, prio: p.out / CFG.OUT_MAX + 0.05 });
+      needs.push({ need: false, p, k, n, room, prio: p.out / CFG.OUT_MAX + 0.05 + (p.prio ? 2 : 0) });
     }
     needs.sort((a, b) => b.prio - a.prio);
     for (const t of needs) {
@@ -717,8 +717,22 @@
     if (u.target) { (u.target.n || u.target).reserved = false; u.target = null; }
     u.site = null; u.home = null; u.job = null; u.action = 'walk'; u.path = []; u.onArrive = null;
     if (u.kind !== 'builder') u.kind = 'resident';
+    if (u.tool) { st.res.tools++; u.tool = false; } // Werkzeug kommt zurück ins Lager
     goStore(u);
   }
+  // Arbeiter verlässt sein Haus (Abriss oder Pause) und wird wieder frei
+  function releaseWorker(b) {
+    const u = b.worker; b.worker = null; b.workerHome = false; b.working = false;
+    if (!u || !st.units.includes(u)) return;
+    if (u.hidden) { const [dx, dy] = doorPoint(b); u.x = dx; u.y = dy; u.hidden = false; }
+    sendHome(u);
+  }
+  // Pausieren gibt Arbeiter und Werkzeug frei; Fortsetzen holt wieder einen Arbeiter
+  G.setPaused = function (b, on) {
+    b.paused = on;
+    if (on) { releaseWorker(b); b.status = 'Pausiert – Arbeiter und Werkzeug sind frei'; b.alert = 'paused'; }
+    else { b.status = ''; b.alert = null; }
+  };
   G.demolishBuilding = function (b) {
     if (!b || b.type === 'hq' || !alive(b)) return false;
     const def = G.BUILDINGS[b.type], k = b.state === 'site' ? 1 : CFG.REFUND;
@@ -729,11 +743,7 @@
     for (const [i, n] of W.nature) if (n.kind === 'field' && n.owner === b.id) W.nature.delete(i);
     st.animals = st.animals.filter(a => a.owner !== b.id);
     if (b.builder && st.units.includes(b.builder)) sendHome(b.builder);
-    if (b.worker && st.units.includes(b.worker)) {
-      if (b.worker.tool) st.res.tools++; // Werkzeug kommt zurück ins Lager
-      const u = b.worker; if (u.hidden) { const [dx, dy] = doorPoint(b); u.x = dx; u.y = dy; u.hidden = false; }
-      sendHome(u);
-    }
+    releaseWorker(b);
     if (st.selected === b) st.selected = null;
     dust(b, 24); G.sfx('fall');
     return true;
@@ -794,7 +804,7 @@
   // Figuren unterwegs werden beim Speichern "nach Hause geschickt": Arbeiter sitzen danach
   // in ihrem Haus, Träger/Esel/Handwerker im Lager. Getragene Waren landen im Lager.
   const B_KEYS = ['id', 'type', 'x', 'y', 'size', 'state', 'progress', 'produced', 'out', 'inn', 'idle', 'donk', 'angle', 'level',
-    'upgrading', 'upProgress', 'paused', 'tier', 'unmet', 'cloth', 'needT', 'workerHome'];
+    'upgrading', 'upProgress', 'paused', 'prio', 'tier', 'unmet', 'cloth', 'needT', 'workerHome'];
   G.serialize = function () {
     const res = { ...st.res }, hqExtra = { idle: 0, donk: 0 };
     let builders = st.builders;
@@ -863,12 +873,13 @@
       if (b.state === 'site' && !b.builder && st.builders > 0) assignBuilder(b);
       else if (b.state === 'site' && !b.builder) b.status = 'Wartet auf einen Handwerker';
       const def = G.BUILDINGS[b.type];
-      if (b.state === 'done' && def.job && !b.worker) {
-        const why = assignResident(b);
-        if (!why) b.alert = null;
-        else { b.status = why === 'tool' ? 'Kein Werkzeug für einen neuen Arbeiter' : 'Kein freier Bewohner'; b.alert = why; }
-      }
       if (b.upgrading && !b.builder && st.builders > 0) assignBuilder(b);
+    }
+    // freie Arbeitsplätze besetzen – Betriebe mit Vorrang zuerst
+    for (const b of st.buildings.filter(o => o.state === 'done' && G.BUILDINGS[o.type].job && !o.worker && !o.paused).sort((a, c) => (c.prio ? 1 : 0) - (a.prio ? 1 : 0))) {
+      const why = assignResident(b);
+      if (!why) b.alert = null;
+      else { b.status = why === 'tool' ? 'Kein Werkzeug für einen neuen Arbeiter' : 'Kein freier Bewohner'; b.alert = why; }
     }
     st.dispatchT += dt;
     if (st.dispatchT > 0.25) { st.dispatchT = 0; dispatch(); }
