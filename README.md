@@ -66,7 +66,7 @@ Jedes Gebäude wird von einem Handwerker gebaut (Fundament → Gerüst → Haus)
 
 Im Baumenü sind die Gebäude in vier Kategorien sortiert: **Baumaterial**, **Nahrung**, **Wohnen & Waren**, **Lager & Transport**.
 
-**Werkzeug:** Jeder neue Arbeiter braucht beim Einzug 1 Werkzeug (Start: 8). Beim Abriss kommt es zurück ins Lager.
+**Werkzeug:** Jeder neue Arbeiter braucht beim Einzug 1 Werkzeug (Start: 8) – außer dem Fischer. Beim Abriss kommt es zurück ins Lager.
 **Gebirge:** Im Norden liegt ein Gebirge mit je 3 Erz- und Kohleadern. Minen gehen nur dort und brauchen Nahrung.
 **Pausieren:** Jeder Betrieb lässt sich im Infofenster pausieren – er bekommt dann auch keine Zutaten mehr.
 

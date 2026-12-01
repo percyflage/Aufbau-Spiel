@@ -218,10 +218,11 @@
   // Bewohner zieht ein und nimmt 1 Werkzeug mit. Rückgabe: Grund, falls es nicht geht
   function assignResident(b) {
     const s = nearestHome(b, o => o.idle > 0); if (!s) return 'worker';
-    if (avail('tools') < 1) return 'tool';
+    const needTool = !G.BUILDINGS[b.type].noTool;
+    if (needTool && avail('tools') < 1) return 'tool';
     const u = spawn('resident', s);
     if (!enter(u, b, () => moveIn(u, b))) { removeUnit(u); return 'worker'; }
-    s.idle--; st.res.tools--; b.worker = u; b.status = 'Bewohner zieht ein';
+    s.idle--; if (needTool) st.res.tools--; u.tool = needTool; b.worker = u; b.status = 'Bewohner zieht ein';
     return null;
   }
   function moveIn(u, b) {
@@ -729,7 +730,7 @@
     st.animals = st.animals.filter(a => a.owner !== b.id);
     if (b.builder && st.units.includes(b.builder)) sendHome(b.builder);
     if (b.worker && st.units.includes(b.worker)) {
-      st.res.tools++; // Werkzeug kommt zurück ins Lager
+      if (b.worker.tool) st.res.tools++; // Werkzeug kommt zurück ins Lager
       const u = b.worker; if (u.hidden) { const [dx, dy] = doorPoint(b); u.x = dx; u.y = dy; u.hidden = false; }
       sendHome(u);
     }
@@ -804,7 +805,7 @@
     }
     const buildings = st.buildings.map(b => {
       const o = {}; for (const k of B_KEYS) o[k] = b[k];
-      if (b.worker && !b.workerHome) res.tools++; // war noch auf dem Weg (der Bewohner zählt oben als frei)
+      if (b.worker && !b.workerHome && b.worker.tool) res.tools++; // war noch auf dem Weg (der Bewohner zählt oben als frei)
       if (b.workerHome && b.worker) o.food = b.worker.food;
       if (b.type === 'hq') { o.idle = b.idle; o.donk = b.donk; }
       return o;
@@ -836,7 +837,7 @@
       if (b.workerHome) { // Arbeiter sitzt wieder im Haus
         const def = G.BUILDINGS[b.type], [dx, dy] = doorPoint(b);
         const u = { id: st.nextId++, kind: def.job, x: dx, y: dy, path: [], face: 1, anim: 0, action: 'walk', carry: null, hidden: true,
-          timer: 1, lastTile: -1, home: b, job: 'rest', food: o.food ?? CFG.MEAL_INTERVAL };
+          timer: 1, lastTile: -1, home: b, job: 'rest', food: o.food ?? CFG.MEAL_INTERVAL, tool: !def.noTool };
         b.worker = u; st.units.push(u);
       }
       if (b.type === 'hq') st.hq = b;

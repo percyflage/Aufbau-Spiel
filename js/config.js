@@ -117,8 +117,8 @@ G.BUILDINGS = {
     job: 'smith', jobName: 'Schmied', produces: 'tools', inputs: { iron: 1, wood: 1 }, workTime: 10, restTime: 1.5,
   },
   fisher: {
-    name: 'Fischerhütte', cat: 'food', desc: 'Ein Fischer angelt an Ufern in der Nähe. Am besten an einem See bauen.',
-    size: 1, sight: 4, buildable: true, cost: { wood: 4, stone: 1 }, buildTime: 13,
+    name: 'Fischerhütte', cat: 'food', desc: 'Ein Fischer angelt an Ufern in der Nähe. Braucht kein Werkzeug – gut für den Anfang.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 4, stone: 1 }, buildTime: 13, noTool: true,
     job: 'fisher', jobName: 'Fischer', produces: 'fish', from: ['water', 'Ufer'], workRadius: 4, workTime: 6, restTime: 3,
   },
   hunter: {
