@@ -45,7 +45,7 @@ Jedes Gebäude wird von einem Handwerker gebaut (Fundament → Gerüst → Haus)
 | Jagdhaus         | 4 Holz, 1 Stein | Jäger      | jagt Wild (Hirsche) → Fleisch |
 | Brunnen          | 2 Holz, 3 Stein | Brunnenwart| liefert Wasser |
 | Brauerei         | 5 Holz, 3 Stein | Brauer     | Weizen + Wasser → Bier |
-| Kohlemine / Erzmine | 6 Holz, 2 Stein | Bergmann | nur im Gebirge: 1 Nahrung → 2 Kohle bzw. Erz aus einer Ader (je 30) |
+| Kohlemine / Erzmine | 6 Holz, 2 Stein | Bergmann | nur im Gebirge: fördert 2 Kohle bzw. Erz aus einer Ader (je 30) |
 | Schmelze         | 4 Holz, 6 Stein | Schmelzer  | Erz + Kohle → Eisen |
 | Werkzeugschmied  | 5 Holz, 4 Stein | Schmied    | Eisen + Holz → Werkzeug |
 | Wohnhaus         | 3 Holz, 1 Stein | –          | 4 Wohnplätze, steigt zum Bürgerhaus auf (6 Plätze, mit Stoff 8) |
@@ -103,9 +103,12 @@ bekommen ihre Zutaten direkt geliefert. Esel sind 1,6× schneller und tragen 2 W
 **Rohstoffe:** *Baumaterialien & Waren* (Baustoffe, Bergbau & Metall, Textil) und *Nahrungsmittel* (essbar, Zutaten, Getränke).
 Die obere Leiste zeigt Holz, Stein, Werkzeug und die Summe der essbaren Nahrung; Antippen öffnet die Lager-Übersicht.
 
-**Essen & Bevölkerung:** Arbeiter essen, wenn sie hungrig werden, zuerst das sättigendste Essen:
-Brot 2,5 min, Käse 2 min, Fleisch 1,7 min, Fisch 1 min. Ohne Essen arbeiten sie 1,6× langsamer.
-Liegt genug Nahrung im Lager (in Brot gerechnet: halb so viel wie Arbeiter + 3), kommt alle 20 s ein neuer Bewohner – bis die Wohnplätze voll sind.
+**Nahrung & Bevölkerung (Anno-Modell):** Arbeiter essen nicht selbst – Nahrung verbrauchen nur die **Wohnhäuser**, laufend pro Minute:
+Bauern 1 Nahrung (beliebig); Bürger zusätzlich Brot, Käse oder Fleisch und Bier (Stoff gibt +2 Plätze); Kaufleute zusätzlich Stoff und Gewürze.
+Jedes Haus hat eine **Zufriedenheit** (0–100 %). Gut versorgte Häuser (ab 50 %, mit Nahrung) bekommen alle 20 s einen neuen Bewohner,
+solange Wohnplätze frei sind. Bei 100 % und vorhandenen Gütern der nächsten Stufe steigt das Haus auf, bei 0 % steigt es ab.
+Fehlt die Grundnahrung, ziehen die Bewohner dieses Hauses nach und nach weg. Das Lager-Fenster zeigt die **Versorgungsbilanz**
+(Herstellung gegen Bedarf pro Minute). **Bergwerke** fördern ohne Nahrung, solange eine Ader in Reichweite ist.
 
 **Abriss:** Baustellen geben die vollen Kosten zurück, fertige Gebäude die Hälfte. Der Arbeiter kehrt als freier Bewohner ins Hauptquartier zurück, die Felder einer Farm verschwinden.
 

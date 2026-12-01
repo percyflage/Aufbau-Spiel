@@ -147,7 +147,7 @@
   const lvl = b => G.BUILDINGS[b.type].levels[b.level - 1];
   G.storageLevel = lvl;
   G.capacity = () => storages().reduce((a, b) => a + lvl(b).cap, 0);
-  G.houseSlots = b => { const t = G.BUILDINGS.house.tiers[b.tier - 1]; return t.slots + (b.tier === 2 && b.cloth ? 2 : 0); };
+  G.houseSlots = b => { const t = G.BUILDINGS.house.tiers[b.tier - 1]; return t.slots + (t.needs.find(n => n.bonus && b.ok && b.ok[n.k])?.bonus || 0); };
   G.isUnlockedTier3 = () => st.buildings.some(b => b.type === 'house' && b.tier === 3);
   G.popCap = () => storages().reduce((a, b) => a + lvl(b).house, 0) + st.buildings.reduce((a, b) => a + (b.type === 'house' && b.state === 'done' ? G.houseSlots(b) : 0), 0);
   const storeRoom = k => G.capacity() - st.res[k] - st.resInc[k];
@@ -823,80 +823,85 @@
   function moveInto(b, n) {
     n = Math.max(0, Math.min(n, G.popCap() - G.population()));
     if (!n) return;
-    b.idle += n; st.stats.movedIn = (st.stats.movedIn || 0) + n;
+    b.idle += n; b.pop = (b.pop || 0) + n; st.stats.movedIn = (st.stats.movedIn || 0) + n;
     floatText(b, `${n} Bewohner ziehen ein!`, '#bfe7a0'); G.sfx('done');
   }
   const has = k => avail(k) > 0;
-  const take = k => { st.res[k]--; flow(k, 1, 'c'); };
-  G.houseNeeds = () => ({ bread: has('bread'), food2: has('cheese') || has('meat'), beer: has('beer'), cloth: has('cloth'), spice: has('spice') });
   const payCost = cost => { if (!Object.entries(cost).every(([k, v]) => avail(k) >= v)) return false; for (const [k, v] of Object.entries(cost)) { st.res[k] -= v; flow(k, v, 'c'); } return true; };
+  // Ist ein Bedürfnis gerade im Lager vorhanden? ('food' = beliebige Nahrung, 'a|b' = eins von beiden)
+  const needAvail = k => (k === 'food' ? FOODS.some(has) : k.split('|').some(has));
+  G.needAvail = needAvail;
+  // Verbraucht 1 Stück für ein Bedürfnis; bei 'food' zuerst die schlichteste Nahrung (Fisch vor Brot)
+  function consumeNeed(k) {
+    const opts = k === 'food' ? FOODS.slice().sort((a, c) => G.RESOURCES[a].food - G.RESOURCES[c].food) : k.split('|').sort((a, c) => avail(c) - avail(a));
+    const pick = opts.find(has); if (!pick) return false;
+    st.res[pick]--; flow(pick, 1, 'c'); return true;
+  }
+  const tierDef = b => G.BUILDINGS.house.tiers[b.tier - 1];
+  G.tierDef = tierDef;
+  const required = T => T.needs.filter(n => !n.bonus);
+  // Bedarf aller Häuser pro Minute (für die Versorgungsbilanz)
+  G.demand = k => st.buildings.reduce((a, b) => a + (b.type === 'house' && b.state === 'done' ? tierDef(b).needs.filter(n => n.k === k).reduce((x, n) => x + n.rate, 0) : 0), 0);
   function updateHouses(dt) {
     const def = G.BUILDINGS.house;
     for (const b of st.buildings) {
       if (b.type !== 'house' || b.state !== 'done') continue;
-      b.needT += dt;
-      const nd = G.houseNeeds();
-      if (b.tier === 1) {
-        if (b.needT < CFG.HOUSE_CHECK) continue;
-        b.needT = 0;
-        const cost = def.tiers[1].upCost;
-        if (nd.bread && nd.food2 && nd.beer && Object.entries(cost).every(([k, v]) => avail(k) >= v)) {
-          for (const [k, v] of Object.entries(cost)) st.res[k] -= v;
-          take('bread'); take(has('cheese') ? 'cheese' : 'meat'); take('beer');
-          b.tier = 2; b.unmet = 0; b.cloth = false;
-          G.sfx('done'); dust(b, 14); floatText(b, 'Bürgerhaus!', '#e8c0ff');
-          moveInto(b, def.tiers[1].slots - def.tiers[0].slots);
+      const T = tierDef(b);
+      b.acc = b.acc || {}; b.ok = b.ok || {}; if (b.happy == null) b.happy = 1;
+      // laufender Verbrauch
+      for (const n of T.needs) {
+        if (b.ok[n.k] == null) b.ok[n.k] = needAvail(n.k);
+        b.acc[n.k] = (b.acc[n.k] || 0) + n.rate * dt / 60;
+        if (b.acc[n.k] >= 1) { b.acc[n.k] -= 1; b.ok[n.k] = consumeNeed(n.k); }
+      }
+      // Zufriedenheit folgt dem Anteil erfüllter Pflichtbedürfnisse
+      const req = required(T), target = req.filter(n => b.ok[n.k]).length / req.length;
+      const step = dt / CFG.HAPPY_TIME;
+      b.happy = b.happy < target ? Math.min(target, b.happy + step) : Math.max(target, b.happy - step);
+      // Stoff-Bonus für Bürger: 2 Plätze mehr
+      if (b.tier === 2) { const had = b.cloth; b.cloth = !!b.ok.cloth; if (b.cloth && !had) moveInto(b, 2); } else b.cloth = false;
+      // Steuern der Kaufleute
+      if (T.tax && (b.taxT = (b.taxT || 0) + dt) >= 60) {
+        b.taxT = 0; const g = Math.round(T.tax * b.happy);
+        if (g) { st.res.gold += g; flow('gold', g, 'p'); floatText(b, `+${g} Gold Steuern`, '#ffe38a'); }
+      }
+      // Wegzug, wenn die Grundnahrung fehlt – nur Bewohner dieses Hauses, nie die Startbewohner
+      if (!b.ok.food && b.happy < 0.25 && (b.pop || 0) > 0 && (b.leaveT = (b.leaveT || 0) + dt) >= CFG.LEAVE_INTERVAL) {
+        b.leaveT = 0;
+        const from = b.idle > 0 ? b : homes().find(h => h.isl === b.isl && h.idle > 0);
+        if (from) { from.idle--; b.pop--; floatText(b, 'Bewohner zieht weg – keine Nahrung', '#ff9a7a'); }
+      }
+      // Abstieg bei leerer Zufriedenheit
+      if (b.tier > 1 && b.happy <= 0) { b.tier--; b.happy = 0.5; b.ok = {}; floatText(b, `${T.who} ziehen aus`, '#ff9a7a'); continue; }
+      // Aufstieg: volle Zufriedenheit und alles für die nächste Stufe im Lager
+      const N = def.tiers[b.tier];
+      if (N && b.happy >= 0.999 && (b.upT = (b.upT || 0) + dt) >= CFG.HOUSE_CHECK) {
+        b.upT = 0;
+        if (required(N).every(n => needAvail(n.k)) && payCost(N.upCost)) {
+          const before = G.houseSlots(b);
+          b.tier++; b.happy = 0.6; b.ok = {}; b.acc = {};
+          G.sfx('done'); dust(b, 14); floatText(b, `${N.name}!`, b.tier === 3 ? '#ffe38a' : '#e8c0ff');
+          moveInto(b, G.houseSlots(b) - before);
         }
-      } else if (b.tier === 2 && (b.upT = (b.upT || 0) + dt) >= CFG.HOUSE_CHECK && !(b.upT = 0) && nd.bread && nd.food2 && nd.beer && nd.cloth && nd.spice) {
-        if (payCost(def.tiers[2].upCost)) { // Aufstieg zum Kaufmannshaus
-          take('bread'); take(has('cheese') ? 'cheese' : 'meat'); take('beer'); take('cloth'); take('spice');
-          b.tier = 3; b.unmet = 0; b.cloth = false; b.needT = 0;
-          G.sfx('done'); dust(b, 14); floatText(b, 'Kaufmannshaus!', '#ffe38a');
-          moveInto(b, def.tiers[2].slots - G.houseSlots({ tier: 2, cloth: false }));
-        }
-      } else if (b.needT >= CFG.HOUSE_NEED) {
-        b.needT = 0;
-        const base = nd.bread && nd.food2 && nd.beer && (b.tier < 3 || (nd.cloth && nd.spice));
-        if (base) {
-          take('bread'); take(has('cheese') ? 'cheese' : 'meat'); take('beer');
-          if (b.tier === 3) { take('cloth'); take('spice'); st.res.gold += CFG.TAX_GOLD; flow('gold', CFG.TAX_GOLD, 'p'); floatText(b, `+${CFG.TAX_GOLD} Gold Steuern`, '#ffe38a'); }
-          b.unmet = 0;
-        } else b.unmet++;
-        if (b.tier === 2) {
-          const hadCloth = b.cloth;
-          b.cloth = nd.cloth; if (b.cloth) take('cloth');
-          if (b.cloth && !hadCloth) moveInto(b, 2);
-        }
-        if (b.unmet >= 2) { b.tier--; b.unmet = 0; b.cloth = false; floatText(b, b.tier === 2 ? 'Kaufleute ziehen aus' : 'Bürger ziehen aus', '#ff9a7a'); }
       }
     }
   }
 
-  // ---------- Essen & Bevölkerung ----------
-  const hungry = u => u.food <= 0;
-  const hungerF = u => (hungry(u) ? CFG.HUNGRY_FACTOR : 1);
+  // ---------- Bevölkerung: Wachstum nur in versorgte Häuser ----------
+  // Arbeiter essen nicht mehr selbst (Anno-Modell): Nahrung verbrauchen nur die Wohnhäuser.
+  const hungry = () => false;
+  const hungerF = () => 1;
   G.isHungry = hungry;
-  // Nahrung im Lager, umgerechnet in Brot-Einheiten
-  G.foodUnits = () => FOODS.reduce((a, k) => a + avail(k) * G.RESOURCES[k].food, 0) / CFG.MEAL_INTERVAL;
   G.foodCount = () => FOODS.reduce((a, k) => a + Math.max(0, avail(k)), 0);
-  function eat(u) {
-    if (u.food > 0) return;
-    const k = FOODS.filter(f => avail(f) > 0).sort((a, c) => G.RESOURCES[c].food - G.RESOURCES[a].food)[0];
-    if (k) {
-      st.res[k]--; st.stats.eaten++; u.food = G.RESOURCES[k].food; u.warned = false; flow(k, 1, 'c');
-      floatText(u.home, `isst ${G.RESOURCES[k].name}`, '#f0d0a0');
-    } else if (!u.warned) { u.warned = true; floatText(u.home, 'Hunger!', '#ff9a7a'); }
-  }
-  G.birthNeed = () => Math.ceil(st.units.filter(u => u.home).length / 2) + CFG.BIRTH_BREAD;
+  function eat() { /* Arbeiter essen nicht mehr einzeln */ }
+  G.growHouses = () => st.buildings.filter(b => b.type === 'house' && b.state === 'done' && b.ok && b.ok.food && (b.happy ?? 0) >= 0.5);
   function updatePopulation(dt) {
     st.birthT += dt; if (st.birthT < CFG.BIRTH_INTERVAL) return;
     st.birthT = 0;
-    if (G.population() >= G.popCap() || G.foodUnits() < G.birthNeed()) return;
-    let need = CFG.BIRTH_BREAD * CFG.MEAL_INTERVAL; // billigste Nahrung zuerst verbrauchen
-    for (const k of FOODS.slice().sort((a, c) => G.RESOURCES[a].food - G.RESOURCES[c].food))
-      while (need > 0 && avail(k) > 0) { st.res[k]--; need -= G.RESOURCES[k].food; }
-    st.hq.idle++; st.stats.born++;
-    floatText(st.hq, 'Neuer Bewohner!', '#bfe7a0'); G.sfx('done');
+    if (G.population() >= G.popCap()) return;
+    const hs = G.growHouses().sort((a, c) => c.happy - a.happy); if (!hs.length) return;
+    const b = hs[0]; b.idle++; b.pop = (b.pop || 0) + 1; st.stats.born++;
+    floatText(b, 'Neuer Bewohner!', '#bfe7a0'); G.sfx('done');
   }
 
   // ---------- Abreißen ----------
@@ -991,7 +996,7 @@
   // Figuren unterwegs werden beim Speichern "nach Hause geschickt": Arbeiter sitzen danach
   // in ihrem Haus, Träger/Esel/Handwerker im Lager. Getragene Waren landen im Lager.
   const B_KEYS = ['id', 'type', 'x', 'y', 'size', 'state', 'progress', 'produced', 'out', 'inn', 'idle', 'donk', 'angle', 'level',
-    'upgrading', 'upProgress', 'paused', 'prio', 'tier', 'unmet', 'cloth', 'needT', 'workerHome', 'isl', 'bld'];
+    'upgrading', 'upProgress', 'paused', 'prio', 'tier', 'unmet', 'cloth', 'needT', 'workerHome', 'isl', 'bld', 'happy', 'ok', 'acc', 'pop'];
   G.serialize = function () {
     const res = { ...st.res }, hqExtra = { idle: 0, donk: 0 };
     let builders = st.builders;

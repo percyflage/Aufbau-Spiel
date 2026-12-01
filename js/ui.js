@@ -18,7 +18,7 @@
     const out = def.produces === 'donkey' ? icon('donkey') : def.produces ? icon(def.produces) : icon('tree');
     let h = '<span class="recipe">';
     const ins = def.inputs ? Object.entries(def.inputs) : null;
-    if (ins) h += (ins.length ? ins.map(([k, n]) => `${n}× ${icon(resIcon(k))}`).join(' + ') + (def.vein ? ` + ${icon(def.from[0])}` : '') : 'nichts') + ` <i>→</i> ${def.outPer || 1}× ${out}`;
+    if (ins) h += (ins.length ? ins.map(([k, n]) => `${n}× ${icon(resIcon(k))}`).join(' + ') + (def.vein ? ` + ${icon(def.from[0])}` : '') : def.vein ? icon(def.from[0]) : '–') + ` <i>→</i> ${def.outPer || 1}× ${out}`;
     else h += `${icon(def.from[0])} <i>→</i> 1× ${out}`;
     h += ` <span class="rtime">${icon('clock')}${fmtS(def.workTime)}${ins ? '' : ' + Weg'}</span></span>`;
     return h;
@@ -48,7 +48,7 @@
     const row = k => {
       const r = G.RESOURCES[k], w = G.waiting(k);
       const pr = G.flowRate(k, 'p'), cr = G.flowRate(k, 'c'), f1 = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
-      const fl = pr || cr ? `<small class="flow"><span class="okn">+${f1(pr)}</span> / <span class="${cr > pr ? 'bad' : ''}">−${f1(cr)}</span> pro Min.</small>` : '';
+      const dm = G.demand(k), fl = (pr || cr ? `<small class="flow"><span class="okn">+${f1(pr)}</span> / <span class="${cr > pr ? 'bad' : ''}">−${f1(cr)}</span> pro Min.</small>` : '') + (dm ? `<small class="flow">Bedarf der Häuser: ${f1(dm)} pro Min.</small>` : '');
       return `<div class="srow">${icon(k)}<span class="sname">${r.name}${r.food ? ` <small>sättigt ${Math.round(r.food / 60 * 10) / 10} min</small>` : ''}${fl}</span>`
         + `<b>${st.res[k]}<small> / ${G.capacity()}</small></b>${w ? `<small class="wait">+${w} an Betrieben</small>` : '<small class="wait"></small>'}</div>`;
     };
@@ -59,6 +59,14 @@
         const ks = Object.keys(G.RESOURCES).filter(k => G.RESOURCES[k].cat === c && G.RESOURCES[k].sub === sub);
         if (ks.length) h += `<div class="ssub">${sname}</div>` + ks.map(row).join('');
       }
+    }
+    // Versorgungsbilanz der Wohnhäuser (Anno-Stil)
+    const sumP = ks => ks.reduce((a, k) => a + G.flowRate(k, 'p'), 0), FOODK = Object.keys(G.RESOURCES).filter(k => G.RESOURCES[k].food);
+    const lines = [['food', 'Nahrung (beliebig)', FOODK], ['bread', 'Brot', ['bread']], ['cheese|meat', 'Käse oder Fleisch', ['cheese', 'meat']], ['beer', 'Bier', ['beer']], ['cloth', 'Stoff', ['cloth']], ['spice', 'Gewürze', ['spice']]]
+      .map(([k, n, ks]) => [n, G.demand(k), sumP(ks), k]).filter(l => l[1] > 0);
+    if (lines.length) {
+      const f1 = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+      h = `<h3>Versorgung der Wohnhäuser</h3>` + lines.map(([n, d, p2, k]) => `<div class="srow vrow">${icon(k === 'food' ? 'food' : k === 'cheese|meat' ? 'cheese' : k)}<span class="sname">${n}<small class="flow">Herstellung ${f1(p2)} · Bedarf ${f1(d)} pro Min.</small></span><b class="${p2 >= d ? 'okn' : 'bad'}">${p2 >= d ? '✓' : '✗'}</b><small class="wait"></small></div>`).join('') + h;
     }
     h = `<p class="snote" style="margin:0 0 6px">Platz pro Rohstoff: <b>${G.capacity()}</b> – mehr durch Ausbau im Hauptquartier oder durch Lagerhäuser.</p>` + h;
     h += `<p class="snote">„An Betrieben“ = fertige Waren, die noch auf einen Träger warten. Erst im Lager sind sie nutzbar.</p>`;
@@ -284,7 +292,7 @@
         <div class="row">${icon('resident')} Freie Träger hier: <b>${b.idle}</b> &nbsp; ${icon('donkey')} Esel: <b>${b.donk}</b></div>`;
       if (b.type === 'hq') h += `<div class="row">${icon('builder')} Freie Handwerker: <b>${st.builders}</b></div>
         <div class="row">${icon('resident')} Bevölkerung: <b>${G.population()} / ${G.popCap()}</b></div>
-        <div class="row">${icon('food')} Nahrung: <b>${Math.floor(G.foodUnits())}</b> – neuer Bewohner ab <b>${G.birthNeed()}</b> <small>(in Brot gerechnet)</small></div>`;
+        <div class="row"><small>Neue Bewohner ziehen alle ${G.CFG.BIRTH_INTERVAL} s in ein gut versorgtes Wohnhaus, solange Wohnplätze frei sind. Versorgte Häuser gerade: <b>${G.growHouses().length}</b></small></div>`;
       if (b.upgrading) h += `<div class="bar"><i style="width:${Math.round(b.upProgress * 100)}%"></i></div><div class="row">${b.builder ? 'Wird ausgebaut' : 'Wartet auf einen Handwerker'}: <b>${Math.round(b.upProgress * 100)}%</b></div>`;
       else if (N) {
         const ok = Object.entries(N.cost).every(([k, v]) => G.available(k) >= v);
@@ -292,22 +300,26 @@
           <div class="row"><small>Danach: ${N.cap} Platz pro Rohstoff, ${N.house} Wohnplätze</small></div>`;
       } else h += `<div class="row"><small>Höchste Stufe erreicht.</small></div>`;
     } else if (def.house && b.state === 'done') {
-      const T = def.tiers[b.tier - 1], nd = G.houseNeeds(), ok = v => (v ? '<b class="okn">✓</b>' : '<b class="bad">✗</b>');
+      const T = G.tierDef(b), N = def.tiers[b.tier], ok = v => (v ? '<b class="okn">✓</b>' : '<b class="bad">✗</b>');
+      const hp = Math.round((b.happy ?? 0.5) * 100), needIcon = k => (k === 'cheese|meat' ? `${icon('cheese')}/${icon('meat')}` : icon(resIcon(k)));
+      const needName = k => (k === 'food' ? 'Nahrung (beliebig)' : k === 'cheese|meat' ? 'Käse oder Fleisch' : G.RESOURCES[k].name);
+      const rate = r => `${(Math.round(r * 100) / 100).toString().replace('.', ',')}/min`;
       h += `<small>${T.name} – ${G.houseSlots(b)} Wohnplätze</small></div></div>
-        <div class="row">${icon('resident')} Freie Bewohner hier: <b>${b.idle}</b> <small>(arbeiten als Träger oder übernehmen neue Arbeitsplätze)</small></div>`;
-      if (b.tier === 1) {
-        h += `<div class="row">Zum <b>Bürgerhaus</b> (6 Plätze, schaltet Schäferei und Weberei frei) braucht es im Lager:</div>
-          <div class="row">${ok(nd.bread)} ${icon('bread')} Brot &nbsp; ${ok(nd.food2)} ${icon('cheese')}/${icon('meat')} Käse oder Fleisch &nbsp; ${ok(nd.beer)} ${icon('beer')} Bier</div>
-          <div class="row"><small>Ausbau kostet: ${costHtml(def.tiers[1].upCost)} – wird alle ${G.CFG.HOUSE_CHECK} s geprüft</small></div>`;
-      } else {
-        const next = Math.max(0, Math.ceil(G.CFG.HOUSE_NEED - b.needT)), who = b.tier === 3 ? 'Kaufleute' : 'Bürger';
-        h += `<div class="row">${who} verbrauchen alle ${G.CFG.HOUSE_NEED / 60} min je 1 Brot, Käse oder Fleisch und Bier${b.tier === 3 ? ', Stoff und Gewürze' : ''} (nächstes Mal in ${next} s).</div>
-          <div class="row">${ok(nd.bread)} ${icon('bread')} &nbsp; ${ok(nd.food2)} ${icon('cheese')}/${icon('meat')} &nbsp; ${ok(nd.beer)} ${icon('beer')} &nbsp; ${b.tier === 3 ? `${ok(nd.cloth)} ${icon('cloth')} &nbsp; ${ok(nd.spice)} ${icon('spice')}` : `${b.cloth ? '<b class="okn">✓</b>' : '<b>–</b>'} ${icon('cloth')} Stoff: +2 Plätze`}</div>`;
-        if (b.tier === 3) h += `<div class="row">${icon('gold')} Zahlt jedes Mal <b>${G.CFG.TAX_GOLD} Gold</b> Steuern.</div>`;
-        else h += `<div class="row">Zum <b>Kaufmannshaus</b> (8 Plätze, zahlt Steuern) zusätzlich: ${ok(nd.cloth)} ${icon('cloth')} Stoff &nbsp; ${ok(nd.spice)} ${icon('spice')} Gewürze</div>
-          <div class="row"><small>Ausbau kostet: ${costHtml(def.tiers[2].upCost)}</small></div>`;
-        if (b.unmet) h += `<div class="row"><b class="bad">Bedürfnisse nicht erfüllt!</b> Beim nächsten Mal ziehen die ${who} aus.</div>`;
+        <div class="row">Zufriedenheit der ${T.who}: <b class="${hp >= 50 ? 'okn' : 'bad'}">${hp}%</b></div>
+        <div class="bar happy"><i style="width:${hp}%"></i></div>
+        <div class="row"><b>Bedürfnisse</b> <small>(werden laufend aus dem Lager verbraucht)</small></div>`;
+      for (const n of T.needs) {
+        const st2 = b.ok && b.ok[n.k] != null ? b.ok[n.k] : G.needAvail(n.k);
+        h += `<div class="row">${n.bonus ? (st2 ? '<b class="okn">✓</b>' : '<b>–</b>') : ok(st2)} ${needIcon(n.k)} ${needName(n.k)} <small>${rate(n.rate)}${n.bonus ? ` · Bonus: +${n.bonus} Plätze` : ''}</small></div>`;
       }
+      if (T.tax) h += `<div class="row">${icon('gold')} Zahlt bis zu <b>${T.tax} Gold</b> Steuern pro Minute (je nach Zufriedenheit).</div>`;
+      h += `<div class="row"><small>${b.ok && b.ok.food === false ? '<b class="bad">Keine Nahrung!</b> Bewohner ziehen nach und nach weg.' : hp >= 50 ? 'Gut versorgt: hierher ziehen neue Bewohner, solange Wohnplätze frei sind.' : 'Schlecht versorgt: kein Zuzug.'}${b.tier > 1 ? ` Bei 0 % steigt das Haus ab.` : ''}</small></div>`;
+      if (N) {
+        const req = N.needs.filter(n => !n.bonus);
+        h += `<div class="row">Zum <b>${N.name}</b> (${N.slots} Plätze${N.tax ? ', zahlt Steuern' : ''}): 100 % Zufriedenheit und im Lager ${req.map(n => `${ok(G.needAvail(n.k))} ${needIcon(n.k)}`).join(' ')}</div>
+          <div class="row"><small>Ausbau kostet: ${costHtml(N.upCost)}</small></div>`;
+      }
+      h += `<div class="row">${icon('resident')} Bewohner dieses Hauses: <b>${b.pop || 0}</b> &nbsp; davon gerade frei hier: <b>${b.idle}</b></div>`;
     } else {
       h += `<small>${b.status || ''}</small></div></div>`;
       if (b.state === 'site') h += `<div class="bar"><i style="width:${Math.round(b.progress * 100)}%"></i></div><div class="row">Baufortschritt: <b>${Math.round(b.progress * 100)}%</b></div>`;
@@ -321,10 +333,6 @@
         for (const k of Object.keys(def.inputs || {})) h += `<div class="row">${icon(resIcon(k))} Vorrat: <b>${b.inn[k] || 0} ${resName(k)}</b>${b.innInc[k] ? ` (+${b.innInc[k]} unterwegs)` : ''}</div>`;
         if (def.produces && def.produces !== 'donkey') h += `<div class="row">${icon(def.produces)} Wartet auf Träger: <b>${b.out}</b> / ${G.CFG.OUT_MAX}</div>`;
         if (b.type === 'farm') h += `<div class="row">${icon('wheat')} Felder: <b>${[...W.nature.values()].filter(n => n.kind === 'field' && n.owner === b.id).length} / ${def.maxFields}</b></div>`;
-        if (b.workerHome && b.worker) {
-          const u = b.worker, t = Math.max(0, Math.ceil(u.food));
-          h += `<div class="row">${icon('bread')} ${G.isHungry(u) ? '<b style="color:#ff9a7a">Hungrig</b> – arbeitet langsamer' : `Satt (noch ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')})`}</div>`;
-        }
       }
     }
     if (b.storeFull && b.out > 0) h += `<div class="row"><b class="bad">Lager voll!</b>&nbsp;Baue das Lager aus oder ein neues Lagerhaus.</div>`;
@@ -393,7 +401,8 @@
     const by = k => st.buildings.filter(b => b.state === 'done' && alertKind(b) === k);
     const tool = by('tool'); if (tool.length) push(10, `Kein Werkzeug (${tool.length})`, tool[0], 'tools');
     const sf = by('storefull'); if (sf.length) push(9, 'Lager voll', sf[0], 'storage');
-    const hungry = st.units.filter(u => u.home && G.isHungry(u)); if (hungry.length) push(8, `Hunger (${hungry.length})`, hungry[0].home, 'food');
+    const unfed = st.buildings.filter(b => b.type === 'house' && b.state === 'done' && b.ok && b.ok.food === false); if (unfed.length) push(8, `Häuser ohne Nahrung (${unfed.length})`, unfed[0], 'food');
+    const unhappy = st.buildings.filter(b => b.type === 'house' && b.state === 'done' && b.tier > 1 && (b.happy ?? 1) < 0.3); if (unhappy.length) push(7.5, `Bedürfnisse fehlen (${unhappy.length})`, unhappy[0], 'house');
     const waiting = st.buildings.filter(b => b.out >= 3);
     if (waiting.length && G.freeResidents() === 0) push(7, 'Träger knapp', waiting.sort((a, c) => c.out - a.out)[0], 'resident');
     const wk = by('worker'); if (wk.length) push(6, `Keine Bewohner (${wk.length})`, wk[0], 'resident');

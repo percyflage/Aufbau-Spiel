@@ -33,7 +33,8 @@ G.CFG = {
   REFUND: 0.5,           // Anteil der Baukosten beim Abriss fertiger Gebäude
   VEIN_AMOUNT: 30,       // Erz/Kohle pro Ader im Gebirge
   HOUSE_CHECK: 10,       // Sekunden: Wohnhaus prüft, ob es aufsteigen kann
-  HOUSE_NEED: 120,       // Sekunden: Bürgerhaus verbraucht seine Bedürfnisse
+  HAPPY_TIME: 60,        // Sekunden, bis die Zufriedenheit von leer auf voll steigt (oder umgekehrt)
+  LEAVE_INTERVAL: 30,    // Sekunden zwischen zwei Wegzügen aus einem unversorgten Haus
   AUTOSAVE: 20,          // Sekunden zwischen automatischen Speicherungen
   SPEEDS: [1, 2, 4],     // wählbare Spielgeschwindigkeiten
   DAY_LENGTH: 300,       // Sekunden für einen Tag-Nacht-Wechsel
@@ -112,14 +113,14 @@ G.BUILDINGS = {
     job: 'stonecutter', jobName: 'Steinmetz', produces: 'stone', from: ['rock', 'Fels'], workRadius: 4, workTime: 5, restTime: 3,
   },
   coalmine: {
-    name: 'Kohlemine', cat: 'material', desc: 'Nur im Gebirge. Bergleute fördern Kohle aus einer Kohleader – mit Nahrung.',
+    name: 'Kohlemine', cat: 'material', desc: 'Nur im Gebirge. Bergleute fördern Kohle aus einer Kohleader in Reichweite.',
     size: 1, sight: 4, buildable: true, cost: { wood: 6, stone: 2 }, buildTime: 16, terrain: 'mountain',
-    job: 'miner', jobName: 'Bergmann', produces: 'coal', inputs: { food: 1 }, outPer: 2, vein: 'coal', from: ['coalVein', 'Kohleader'], workRadius: 2, workTime: 8, restTime: 1.5,
+    job: 'miner', jobName: 'Bergmann', produces: 'coal', inputs: {}, outPer: 2, vein: 'coal', from: ['coalVein', 'Kohleader'], workRadius: 2, workTime: 8, restTime: 1.5,
   },
   oremine: {
-    name: 'Erzmine', cat: 'material', desc: 'Nur im Gebirge. Bergleute fördern Erz aus einer Erzader – mit Nahrung.',
+    name: 'Erzmine', cat: 'material', desc: 'Nur im Gebirge. Bergleute fördern Erz aus einer Erzader in Reichweite.',
     size: 1, sight: 4, buildable: true, cost: { wood: 6, stone: 2 }, buildTime: 16, terrain: 'mountain',
-    job: 'miner', jobName: 'Bergmann', produces: 'ore', inputs: { food: 1 }, outPer: 2, vein: 'ore', from: ['oreVein', 'Erzader'], workRadius: 2, workTime: 8, restTime: 1.5,
+    job: 'miner', jobName: 'Bergmann', produces: 'ore', inputs: {}, outPer: 2, vein: 'ore', from: ['oreVein', 'Erzader'], workRadius: 2, workTime: 8, restTime: 1.5,
   },
   smelter: {
     name: 'Schmelze', cat: 'material', desc: 'Schmilzt Erz mit Kohle zu Eisen.',
@@ -177,10 +178,17 @@ G.BUILDINGS = {
     job: 'brewer', jobName: 'Brauer', produces: 'beer', inputs: { wheat: 1, water: 1 }, workTime: 9, restTime: 1.5,
   },
   house: {
-    name: 'Wohnhaus', cat: 'living', desc: 'Sobald es fertig ist, ziehen 4 neue Bewohner ein. Mit Brot, Käse oder Fleisch und Bier im Lager wird es zum Bürgerhaus (+2 Bewohner).',
+    name: 'Wohnhaus', cat: 'living', desc: 'Sobald es fertig ist, ziehen 4 Bauern ein. Die Bewohner verbrauchen laufend Nahrung – gut versorgte Häuser wachsen und steigen auf.',
     size: 1, sight: 3, buildable: true, cost: { wood: 3, stone: 1 }, buildTime: 10, house: true,
-    tiers: [{ name: 'Bauernhaus', slots: 4 }, { name: 'Bürgerhaus', slots: 6, upCost: { wood: 2, stone: 1 } },
-      { name: 'Kaufmannshaus', slots: 8, upCost: { wood: 2, stone: 2, gold: 2 } }],
+    // Bedürfnisse wie bei Anno: rate = Stück pro Minute und Haus, 'food' = beliebige Nahrung,
+    // 'cheese|meat' = Käse oder Fleisch, bonus = zusätzliche Wohnplätze (kein Pflichtbedürfnis)
+    tiers: [
+      { name: 'Bauernhaus', who: 'Bauern', slots: 4, needs: [{ k: 'food', rate: 1 }] },
+      { name: 'Bürgerhaus', who: 'Bürger', slots: 6, upCost: { wood: 2, stone: 1 },
+        needs: [{ k: 'food', rate: 1 }, { k: 'bread', rate: 0.5 }, { k: 'cheese|meat', rate: 0.5 }, { k: 'beer', rate: 0.5 }, { k: 'cloth', rate: 0.25, bonus: 2 }] },
+      { name: 'Kaufmannshaus', who: 'Kaufleute', slots: 8, upCost: { wood: 2, stone: 2, gold: 2 }, tax: 2,
+        needs: [{ k: 'food', rate: 1 }, { k: 'bread', rate: 0.5 }, { k: 'cheese|meat', rate: 0.5 }, { k: 'beer', rate: 0.5 }, { k: 'cloth', rate: 0.5 }, { k: 'spice', rate: 0.5 }] },
+    ],
   },
   sheepfarm: {
     name: 'Schäferei', cat: 'living', desc: 'Ein Schäfer hält drei Schafe und schert sie. Liefert Wolle.',
@@ -211,9 +219,9 @@ G.BUILDINGS = {
     levels: [{ cap: 20, house: 4 }],
   },
   goldmine: {
-    name: 'Goldmine', cat: 'material', desc: 'Nur im Gebirge der fernen Insel. Bergleute fördern Gold – mit Nahrung.',
+    name: 'Goldmine', cat: 'material', desc: 'Nur im Gebirge der fernen Insel. Bergleute fördern Gold aus einer Goldader.',
     size: 1, sight: 4, buildable: true, cost: { wood: 6, stone: 3 }, buildTime: 18, terrain: 'mountain', island: 2,
-    job: 'miner', jobName: 'Bergmann', produces: 'gold', inputs: { food: 1 }, vein: 'gold', from: ['goldVein', 'Goldader'], workRadius: 2, workTime: 10, restTime: 1.5,
+    job: 'miner', jobName: 'Bergmann', produces: 'gold', inputs: {}, vein: 'gold', from: ['goldVein', 'Goldader'], workRadius: 2, workTime: 10, restTime: 1.5,
   },
   spicefarm: {
     name: 'Gewürzplantage', cat: 'food', desc: 'Nur auf der fernen Insel. Baut Gewürze an – Kaufleute verlangen danach.',
@@ -271,7 +279,7 @@ G.QUESTS = [
     progress: s => s.stats.bread, done: s => s.stats.bread >= 5 },
   { text: 'Baue ein Wohnhaus. Sobald es fertig ist, ziehen 4 neue Bewohner ein.',
     done: s => hasDone(s, 'house') },
-  { text: 'Satte Arbeiter schaffen mehr. Mit genug Nahrung und freien Wohnplätzen kommt ein neuer Bewohner.',
+  { text: 'Versorge deine Wohnhäuser mit Nahrung – dann ziehen neue Bewohner ein.',
     done: s => s.stats.born >= 1 },
   { text: 'Baue ein Lagerhaus, damit die Träger kürzere Wege haben.',
     done: s => hasDone(s, 'warehouse') },
@@ -285,7 +293,7 @@ G.QUESTS = [
     progress: s => s.stats.tools, done: s => s.stats.tools >= 3 },
   { text: 'Baue eine Brauerei und braue 3 Bier.', goal: 3,
     progress: s => s.stats.beer, done: s => s.stats.beer >= 3 },
-  { text: 'Ein Wohnhaus steigt zum Bürgerhaus auf (Brot, Käse oder Fleisch und Bier im Lager).',
+  { text: 'Ein zufriedenes Wohnhaus steigt zum Bürgerhaus auf (Brot, Käse oder Fleisch und Bier im Lager).',
     done: s => s.buildings.some(b => b.type === 'house' && b.tier === 2) },
   { text: 'Bürger schalten die Weberei frei. Webe 3 Stoff.', goal: 3,
     progress: s => s.stats.cloth, done: s => s.stats.cloth >= 3 },
@@ -301,6 +309,6 @@ G.QUESTS = [
     done: s => hasDone(s, 'spicefarm') && hasDone(s, 'goldmine') },
   { text: 'Baue einen Markt und verkaufe Überschüsse für Gold.',
     done: s => hasDone(s, 'market') && (s.stats.sold || 0) >= 1 },
-  { text: 'Ein Bürgerhaus wird zum Kaufmannshaus (zusätzlich Stoff, Gewürze und Gold).',
+  { text: 'Ein zufriedenes Bürgerhaus wird zum Kaufmannshaus (zusätzlich Stoff, Gewürze und Gold).',
     done: s => s.buildings.some(b => b.type === 'house' && b.tier === 3) },
 ];
