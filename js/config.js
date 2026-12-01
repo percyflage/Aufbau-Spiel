@@ -2,7 +2,9 @@
 window.G = window.G || {};
 
 G.CFG = {
-  MAP_SIZE: 44,          // Kartengröße in Kacheln
+  MAP_SIZE: 72,          // Kartengröße in Kacheln (Hauptinsel + ferne Insel)
+  MAIN_C: 22,            // Mitte der Hauptinsel
+  MAIN_R: 18.5,          // Radius der Hauptinsel
   TILE_W: 32,            // Pixelbreite einer Iso-Kachel
   TILE_H: 16,            // Pixelhöhe einer Iso-Kachel
   SEED: 1337,            // Zufalls-Seed für die Insel
@@ -34,6 +36,13 @@ G.CFG = {
   HOUSE_NEED: 120,       // Sekunden: Bürgerhaus verbraucht seine Bedürfnisse
   AUTOSAVE: 20,          // Sekunden zwischen automatischen Speicherungen
   SPEEDS: [1, 2, 4],     // wählbare Spielgeschwindigkeiten
+  DAY_LENGTH: 300,       // Sekunden für einen Tag-Nacht-Wechsel
+  SHIP_SPEED: 2.6,       // Kacheln pro Sekunde auf dem Wasser
+  SCOUT_SIGHT: 4,        // Sichtradius des Spähers
+  TRADE_INTERVAL: 10,    // Sekunden zwischen automatischen Markt-Geschäften
+  TAX_GOLD: 2,           // Gold, das ein Kaufmannshaus pro Bedarfsrunde zahlt
+  // Expedition zur fernen Insel: wer mitfährt und was sie kostet
+  EXPEDITION: { residents: 3, builders: 1, cost: { wood: 8, tools: 2 } },
 };
 
 // Rohstoff-Kategorien und Untergruppen
@@ -42,8 +51,8 @@ G.RES_CATS = {
   food: 'Nahrungsmittel',
 };
 G.RES_SUBS = {
-  build: 'Baustoffe', metal: 'Bergbau & Metall', textile: 'Textil',
-  eat: 'Essbar', ingredient: 'Zutaten', drink: 'Getränke',
+  build: 'Baustoffe', metal: 'Bergbau & Metall', textile: 'Textil', trade: 'Handel',
+  eat: 'Essbar', ingredient: 'Zutaten', drink: 'Getränke & Gewürze',
 };
 // Rohstoffe. food = Sekunden, die ein Stück satt hält (essbar)
 G.RESOURCES = {
@@ -55,6 +64,7 @@ G.RESOURCES = {
   iron:   { name: 'Eisen',    cat: 'material', sub: 'metal', start: 0 },
   wool:   { name: 'Wolle',    cat: 'material', sub: 'textile', start: 0 },
   cloth:  { name: 'Stoff',    cat: 'material', sub: 'textile', start: 0 },
+  gold:   { name: 'Gold',     cat: 'material', sub: 'trade', start: 0 },
   bread:  { name: 'Brot',     cat: 'food', sub: 'eat', food: 150, start: 0 },
   cheese: { name: 'Käse',     cat: 'food', sub: 'eat', food: 120, start: 0 },
   meat:   { name: 'Fleisch',  cat: 'food', sub: 'eat', food: 100, start: 0 },
@@ -64,7 +74,11 @@ G.RESOURCES = {
   milk:   { name: 'Milch',    cat: 'food', sub: 'ingredient', start: 0 },
   water:  { name: 'Wasser',   cat: 'food', sub: 'ingredient', start: 0 },
   beer:   { name: 'Bier',     cat: 'food', sub: 'drink', start: 0 },
+  spice:  { name: 'Gewürze',  cat: 'food', sub: 'drink', start: 0 },
 };
+// Marktpreise in Gold: Verkaufen bringt den Preis, Kaufen kostet das Doppelte
+G.PRICES = { wood: 2, stone: 2, tools: 8, ore: 3, coal: 3, iron: 6, wool: 3, cloth: 7, bread: 4, cheese: 4, meat: 3, fish: 2,
+  wheat: 1, flour: 2, milk: 1, water: 1, beer: 4, spice: 10 };
 
 // Gebäude-Kategorien für das Baumenü
 G.BUILD_CATS = {
@@ -72,6 +86,7 @@ G.BUILD_CATS = {
   food: 'Nahrung',
   living: 'Wohnen & Waren',
   logistics: 'Lager & Transport',
+  military: 'Militär',
 };
 
 // Gebäude-Definitionen. job = Beruf (Logik in entities.js -> JOBS)
@@ -164,7 +179,8 @@ G.BUILDINGS = {
   house: {
     name: 'Wohnhaus', cat: 'living', desc: 'Sobald es fertig ist, ziehen 4 neue Bewohner ein. Mit Brot, Käse oder Fleisch und Bier im Lager wird es zum Bürgerhaus (+2 Bewohner).',
     size: 1, sight: 3, buildable: true, cost: { wood: 3, stone: 1 }, buildTime: 10, house: true,
-    tiers: [{ name: 'Bauernhaus', slots: 4 }, { name: 'Bürgerhaus', slots: 6, upCost: { wood: 2, stone: 1 } }],
+    tiers: [{ name: 'Bauernhaus', slots: 4 }, { name: 'Bürgerhaus', slots: 6, upCost: { wood: 2, stone: 1 } },
+      { name: 'Kaufmannshaus', slots: 8, upCost: { wood: 2, stone: 2, gold: 2 } }],
   },
   sheepfarm: {
     name: 'Schäferei', cat: 'living', desc: 'Ein Schäfer hält drei Schafe und schert sie. Liefert Wolle.',
@@ -180,6 +196,34 @@ G.BUILDINGS = {
     name: 'Lagerhaus', cat: 'logistics', desc: 'Weiteres Lager. Träger bringen Waren zum nächsten Lager, so werden die Wege kürzer.',
     size: 1, sight: 5, buildable: true, cost: { wood: 6, stone: 4 }, buildTime: 18, storage: true,
     levels: [{ cap: 30, house: 5 }, { cap: 60, house: 5, cost: { wood: 8, stone: 6 } }, { cap: 90, house: 5, cost: { wood: 14, stone: 10 } }],
+  },
+  market: {
+    name: 'Markt', cat: 'logistics', desc: 'Handel mit Gold: Überschüsse verkaufen, knappe Waren kaufen – per Knopf oder automatisch.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 6, stone: 4 }, buildTime: 16, market: true,
+  },
+  harbor: {
+    name: 'Hafen', cat: 'logistics', desc: 'Nur an der Küste. Mit Schiff: Expedition zur fernen Insel, Siedler und Handwerker übersetzen.',
+    size: 1, sight: 6, buildable: true, cost: { wood: 10, stone: 4 }, buildTime: 20, terrain: 'coast', storage: true, harbor: true,
+    levels: [{ cap: 20, house: 0 }],
+  },
+  kontor: {
+    name: 'Kontor', desc: 'Hafen und Lager auf der fernen Insel.', size: 1, sight: 7, buildable: false, storage: true, harbor: true,
+    levels: [{ cap: 20, house: 4 }],
+  },
+  goldmine: {
+    name: 'Goldmine', cat: 'material', desc: 'Nur im Gebirge der fernen Insel. Bergleute fördern Gold – mit Nahrung.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 6, stone: 3 }, buildTime: 18, terrain: 'mountain', island: 2,
+    job: 'miner', jobName: 'Bergmann', produces: 'gold', inputs: { food: 1 }, vein: 'gold', from: ['goldVein', 'Goldader'], workRadius: 2, workTime: 10, restTime: 1.5,
+  },
+  spicefarm: {
+    name: 'Gewürzplantage', cat: 'food', desc: 'Nur auf der fernen Insel. Baut Gewürze an – Kaufleute verlangen danach.',
+    size: 1, sight: 4, buildable: true, cost: { wood: 5, stone: 2 }, buildTime: 15, island: 2,
+    job: 'spicer', jobName: 'Gewürzbauer', produces: 'spice', inputs: {}, workTime: 14, restTime: 2,
+  },
+  watchtower: {
+    name: 'Wachturm', cat: 'military', desc: 'Sieht sehr weit. Ein Späher zieht von hier los und erkundet unbekanntes Land.',
+    size: 1, sight: 13, buildable: true, cost: { wood: 6, stone: 6 }, buildTime: 20,
+    job: 'scout', jobName: 'Späher', produces: null, from: ['fog', 'unerforschte Felder'], workRadius: 22, workTime: 1.5, restTime: 5,
   },
   donkeyfarm: {
     name: 'Eselfarm', cat: 'logistics', desc: 'Züchtet aus 2 Weizen und Wasser einen Esel. Esel tragen 2 Waren und sind schneller als Träger.',
@@ -247,4 +291,16 @@ G.QUESTS = [
     progress: s => s.stats.cloth, done: s => s.stats.cloth >= 3 },
   { text: 'Baue eine Eselfarm und züchte deinen ersten Esel.',
     done: s => s.stats.donkey >= 1 },
+  { text: 'Baue einen Wachturm. Sein Späher erkundet die Insel.',
+    done: s => hasDone(s, 'watchtower') },
+  { text: 'Baue einen Hafen an der Küste.',
+    done: s => hasDone(s, 'harbor') },
+  { text: 'Schicke im Hafen eine Expedition zur fernen Insel im Südosten.',
+    done: s => hasDone(s, 'kontor') },
+  { text: 'Baue auf der fernen Insel eine Gewürzplantage und eine Goldmine.',
+    done: s => hasDone(s, 'spicefarm') && hasDone(s, 'goldmine') },
+  { text: 'Baue einen Markt und verkaufe Überschüsse für Gold.',
+    done: s => hasDone(s, 'market') && (s.stats.sold || 0) >= 1 },
+  { text: 'Ein Bürgerhaus wird zum Kaufmannshaus (zusätzlich Stoff, Gewürze und Gold).',
+    done: s => s.buildings.some(b => b.type === 'house' && b.tier === 3) },
 ];

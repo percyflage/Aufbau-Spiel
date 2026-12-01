@@ -26,14 +26,14 @@
   ui.recipeHtml = recipeHtml;
   const show = (el, on) => {
     el.classList.toggle('hidden', !on);
-    document.body.classList.toggle('sheet-open', ['buildMenu', 'info', 'placeBar', 'store', 'gameMenu'].some(id => !$(id).classList.contains('hidden')));
+    document.body.classList.toggle('sheet-open', ['buildMenu', 'info', 'placeBar', 'store', 'gameMenu', 'overview', 'tradeSheet'].some(id => !$(id).classList.contains('hidden')));
   };
 
   // ---------- Rohstoffleiste ----------
   const resEl = $('res');
   // Baumaterialien einzeln, Nahrung als Summe; Antippen öffnet das Lager
   resEl.innerHTML =
-    ['wood', 'stone', 'tools'].map(k => `<button class="pill panel" title="${G.RESOURCES[k].name}">${icon(k)}<b id="r-${k}">0</b></button>`).join('') +
+    ['wood', 'stone', 'tools', 'gold'].map(k => `<button class="pill panel" title="${G.RESOURCES[k].name}">${icon(k)}<b id="r-${k}">0</b></button>`).join('') +
     `<button class="pill panel" title="Nahrungsmittel (essbar)">${icon('food')}<b id="r-food">0</b></button>` +
     `<button class="pill panel" title="Freie Bewohner (Träger)">${icon('resident')}<b id="r-res">0</b></button>` +
     `<button class="pill panel" title="Freie Handwerker">${icon('builder')}<b id="r-bld">0</b></button>` +
@@ -47,7 +47,10 @@
   function fillStore() {
     const row = k => {
       const r = G.RESOURCES[k], w = G.waiting(k);
-      return `<div class="srow">${icon(k)}<span class="sname">${r.name}${r.food ? ` <small>sättigt ${Math.round(r.food / 60 * 10) / 10} min</small>` : ''}</span><b>${st.res[k]}<small> / ${G.capacity()}</small></b>${w ? `<small class="wait">+${w} an Betrieben</small>` : '<small class="wait"></small>'}</div>`;
+      const pr = G.flowRate(k, 'p'), cr = G.flowRate(k, 'c'), f1 = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+      const fl = pr || cr ? `<small class="flow"><span class="okn">+${f1(pr)}</span> / <span class="${cr > pr ? 'bad' : ''}">−${f1(cr)}</span> pro Min.</small>` : '';
+      return `<div class="srow">${icon(k)}<span class="sname">${r.name}${r.food ? ` <small>sättigt ${Math.round(r.food / 60 * 10) / 10} min</small>` : ''}${fl}</span>`
+        + `<b>${st.res[k]}<small> / ${G.capacity()}</small></b>${w ? `<small class="wait">+${w} an Betrieben</small>` : '<small class="wait"></small>'}</div>`;
     };
     let h = '';
     for (const [c, name] of Object.entries(G.RES_CATS)) {
@@ -78,12 +81,14 @@
     const t = G.lastSave ? G.lastSave.toLocaleTimeString('de-DE') : '–';
     const h = `<div class="mrow"><span>Spielgeschwindigkeit</span><div class="seg">${G.CFG.SPEEDS.map(v => `<button class="segb ${G.speed === v ? 'on' : ''}" data-v="${v}">${v}×</button>`).join('')}</div></div>
       <div class="mrow"><span>Ton</span><button class="btn small" id="mSound">${icon(G.muted ? 'mute' : 'sound')} ${G.muted ? 'Aus' : 'An'}</button></div>
+      <div class="mrow"><span>Musik<br><small>leise Hintergrundmusik</small></span><button class="btn small" id="mMusic">${G.music && G.music.on ? '♪ An' : '♪ Aus'}</button></div>
       <div class="mrow"><span>Spielstand<br><small>Automatisch gespeichert: ${t}</small></span><button class="btn small ok" id="mSave">Jetzt speichern</button></div>
       <div class="mrow"><span>Neues Spiel<br><small>Der aktuelle Spielstand wird gelöscht.</small></span><button class="btn small danger" id="mNew">${gm._confirm ? 'Sicher? Nochmal tippen' : 'Neu starten'}</button></div>`;
     if (gm._h === h) return;
     $('gameMenuBody').innerHTML = h; gm._h = h;
     for (const b of gm.querySelectorAll('.segb')) b.onclick = () => { G.speed = Number(b.dataset.v); drawSpd(); G.sfx('click'); fillGameMenu(); };
     $('mSound').onclick = () => { G.muted = !G.muted; G.sfx('click'); fillGameMenu(); };
+    $('mMusic').onclick = () => { G.unlockAudio(); G.music.toggle(); fillGameMenu(); };
     $('mSave').onclick = () => { G.saveGame(); G.sfx('coin'); fillGameMenu(); };
     $('mNew').onclick = () => {
       if (!gm._confirm) { gm._confirm = true; G.sfx('click'); fillGameMenu(); setTimeout(() => { gm._confirm = false; fillGameMenu(); }, 3000); return; }
@@ -115,7 +120,7 @@
       if (!def.buildable || def.cat !== ui.tab) continue;
       const unl = G.isUnlocked(type), ok = unl && G.canAfford(type), c = document.createElement('button');
       c.className = 'card' + (ok ? '' : ' disabled');
-      c.innerHTML = `<img class="prev" src="${S.buildingPreview(type)}" alt=""><div class="ctext"><b>${def.name}${unl ? '' : ' 🔒'}</b><small>${def.desc}</small>${recipeHtml(def)}` +
+      c.innerHTML = `<img class="prev" src="${S.buildingPreview(type)}" alt=""><div class="ctext"><b>${def.name}${unl ? '' : ' 🔒'}</b><small>${def.desc}</small>${def.island === 2 && !G.kontorOf(2) ? '<small class="bad">Erst nach der Expedition zur fernen Insel.</small>' : ''}${recipeHtml(def)}` +
         (unl ? `<div class="costrow"><small>Kosten:</small>${costHtml(def.cost)}</div>` : `<small class="bad">Freigeschaltet ab: ${G.UNLOCKS[def.unlock]}</small>`) + `</div>`;
       c.onclick = () => { if (!ok) { G.sfx('error'); return; } G.sfx('click'); show(menu, false); startPlacing(type); };
       cards.appendChild(c);
@@ -168,14 +173,17 @@
     setPlace(...W.toTile(wx, wy));
     st.selected = null;
     show($('mainBtns'), false); show(placeBar, true); $('placeOk').textContent = '✓ Bauen';
-    hint.textContent = G.BUILDINGS[type].terrain === 'mountain' ? 'Minen gehen nur im Gebirge (graue Felsfelder im Norden).' : 'Tippe auf ein freies Grasfeld. Die gestrichelte Fläche zeigt die Reichweite.';
+    const d = G.BUILDINGS[type];
+    hint.textContent = d.terrain === 'coast' ? 'Häfen nur direkt an der Küste (Feld neben Wasser).'
+      : d.terrain === 'mountain' ? (d.island === 2 ? 'Goldminen nur im Gebirge der fernen Insel.' : 'Minen gehen nur im Gebirge (graue Felsfelder im Norden).')
+      : d.island === 2 ? 'Nur auf der fernen Insel (nach der Expedition).' : 'Tippe auf ein freies Grasfeld. Die gestrichelte Fläche zeigt die Reichweite.';
   }
   function setPlace(x, y) {
     const p = ui.placing; p.x = x; p.y = y; p.valid = G.canPlace(p.type, x, y);
     $('placeOk').disabled = !p.valid;
     const def = G.BUILDINGS[p.type], n = G.countSources(p.type, x, y);
     if (n == null) return;
-    hint.innerHTML = (p.valid ? '' : def.terrain === 'mountain' ? 'Nur im Gebirge! ' : 'Hier kann nicht gebaut werden. ') +
+    hint.innerHTML = (p.valid ? '' : def.island === 2 ? 'Nur auf der fernen Insel! ' : def.terrain === 'mountain' ? 'Nur im Gebirge! ' : 'Hier kann nicht gebaut werden. ') +
       `Im Bereich: <b class="${n ? 'okn' : 'bad'}">${n} ${SRC[def.from[0]]}</b>${n ? '' : ' – hier hätte die Hütte nichts zu tun!'}`;
   }
   function confirmPlace() {
@@ -239,13 +247,35 @@
   // ---------- Infofenster ----------
   const info = $('info');
   function openInfo(b) { show(menu, false); show(info, true); info.dataset.id = b.id; updateInfo(); }
-  function closeInfo() { show(info, false); st.selected = null; show(store, false); show(gm, false); }
+  function closeInfo() { show(info, false); st.selected = null; show(store, false); show(gm, false); show($('overview'), false); show($('tradeSheet'), false); }
   $('infoClose').onclick = closeInfo;
   function updateInfo() {
     const b = st.selected; if (!b || info.classList.contains('hidden')) return;
     const def = G.BUILDINGS[b.type];
     let h = `<div class="ihead"><img class="prev" src="${S.buildingPreview(b.type)}" alt=""><div><b>${def.name}</b>`;
-    if (def.storage && b.state === 'site') {
+    if (def.harbor && b.state === 'done') {
+      const sh = st.ship, k2 = G.kontorOf(2);
+      h += `<small>${b.type === 'kontor' ? 'Hafen und Lager auf der fernen Insel.' : 'Heimathafen des Schiffs.'}</small></div></div>`;
+      if (b.type === 'kontor') {
+        h += `<div class="row">${icon('resident')} Freie Bewohner hier: <b>${b.idle}</b> &nbsp; ${icon('builder')} Handwerker: <b>${b.bld}</b></div>
+          <div class="row"><small>Fehlen hier Handwerker oder Arbeiter, bringt das Schiff automatisch welche von der Hauptinsel.</small></div>`;
+      } else {
+        const stTxt = !sh ? 'kein Schiff' : sh.state === 'idle' ? 'liegt im Hafen' : sh.state === 'out' ? `fährt zur fernen Insel (${sh.people + sh.builders} an Bord)` : 'kehrt zurück';
+        h += `<div class="row">${icon('ship')} Schiff: <b>${stTxt}</b></div>`;
+        const btn = (id, label, kind) => { const err = G.shipCheck(kind); return `<button class="btn small shipbtn" id="${id}" ${err ? 'disabled' : ''}>${label}</button>${err ? `<div class="row"><small>${err}</small></div>` : ''}`; };
+        if (!k2) {
+          const E = G.CFG.EXPEDITION;
+          h += `<div class="row">Eine <b>Expedition</b> gründet ein Kontor auf der fernen Insel im Südosten. Mit an Bord: ${E.residents} Bewohner und ${E.builders} Handwerker. Kosten: ${costHtml(E.cost)}</div>` + btn('shipExp', icon('ship') + ' Expedition starten', 'expedition');
+        } else {
+          h += `<div class="row">Ferne Insel: ${icon('resident')} ${G.freeOn(k2.isl)} frei, ${icon('builder')} ${k2.bld} Handwerker</div>`
+            + btn('shipSet', icon('ship') + ' 4 Bewohner übersetzen', 'settlers') + btn('shipBld', icon('ship') + ' 1 Handwerker übersetzen', 'builder');
+        }
+      }
+    } else if (def.market && b.state === 'done') {
+      h += `<small>Handel mit Gold</small></div></div>
+        <div class="row">${icon('gold')} Gold: <b>${st.res.gold}</b></div>
+        <button class="btn small ok shipbtn" id="openTrade">${icon('market')} Handeln</button>`;
+    } else if (def.storage && b.state === 'site') {
       h += `<small>${b.status}</small></div></div><div class="bar"><i style="width:${Math.round(b.progress * 100)}%"></i></div><div class="row">Baufortschritt: <b>${Math.round(b.progress * 100)}%</b></div>`;
     } else if (def.storage) {
       const L = G.storageLevel(b), N = def.levels[b.level];
@@ -270,10 +300,13 @@
           <div class="row">${ok(nd.bread)} ${icon('bread')} Brot &nbsp; ${ok(nd.food2)} ${icon('cheese')}/${icon('meat')} Käse oder Fleisch &nbsp; ${ok(nd.beer)} ${icon('beer')} Bier</div>
           <div class="row"><small>Ausbau kostet: ${costHtml(def.tiers[1].upCost)} – wird alle ${G.CFG.HOUSE_CHECK} s geprüft</small></div>`;
       } else {
-        const next = Math.max(0, Math.ceil(G.CFG.HOUSE_NEED - b.needT));
-        h += `<div class="row">Bürger verbrauchen alle ${G.CFG.HOUSE_NEED / 60} min je 1 Brot, Käse oder Fleisch und Bier (nächstes Mal in ${next} s).</div>
-          <div class="row">${ok(nd.bread)} ${icon('bread')} &nbsp; ${ok(nd.food2)} ${icon('cheese')}/${icon('meat')} &nbsp; ${ok(nd.beer)} ${icon('beer')} &nbsp; ${b.cloth ? '<b class="okn">✓</b>' : '<b>–</b>'} ${icon('cloth')} Stoff: +2 Plätze</div>`;
-        if (b.unmet) h += `<div class="row"><b class="bad">Bedürfnisse nicht erfüllt!</b> Beim nächsten Mal ziehen die Bürger aus.</div>`;
+        const next = Math.max(0, Math.ceil(G.CFG.HOUSE_NEED - b.needT)), who = b.tier === 3 ? 'Kaufleute' : 'Bürger';
+        h += `<div class="row">${who} verbrauchen alle ${G.CFG.HOUSE_NEED / 60} min je 1 Brot, Käse oder Fleisch und Bier${b.tier === 3 ? ', Stoff und Gewürze' : ''} (nächstes Mal in ${next} s).</div>
+          <div class="row">${ok(nd.bread)} ${icon('bread')} &nbsp; ${ok(nd.food2)} ${icon('cheese')}/${icon('meat')} &nbsp; ${ok(nd.beer)} ${icon('beer')} &nbsp; ${b.tier === 3 ? `${ok(nd.cloth)} ${icon('cloth')} &nbsp; ${ok(nd.spice)} ${icon('spice')}` : `${b.cloth ? '<b class="okn">✓</b>' : '<b>–</b>'} ${icon('cloth')} Stoff: +2 Plätze`}</div>`;
+        if (b.tier === 3) h += `<div class="row">${icon('gold')} Zahlt jedes Mal <b>${G.CFG.TAX_GOLD} Gold</b> Steuern.</div>`;
+        else h += `<div class="row">Zum <b>Kaufmannshaus</b> (8 Plätze, zahlt Steuern) zusätzlich: ${ok(nd.cloth)} ${icon('cloth')} Stoff &nbsp; ${ok(nd.spice)} ${icon('spice')} Gewürze</div>
+          <div class="row"><small>Ausbau kostet: ${costHtml(def.tiers[2].upCost)}</small></div>`;
+        if (b.unmet) h += `<div class="row"><b class="bad">Bedürfnisse nicht erfüllt!</b> Beim nächsten Mal ziehen die ${who} aus.</div>`;
       }
     } else {
       h += `<small>${b.status || ''}</small></div></div>`;
@@ -301,6 +334,11 @@
     if (b.type !== 'hq') h += `<button class="btn danger" id="infoDemolish">${info._confirm === b.id ? 'Sicher? Nochmal tippen' : 'Abreißen'}</button>`;
     if (info._h !== h) {
       $('infoBody').innerHTML = h; info._h = h;
+      const on = (id, f) => { const e = $(id); if (e) e.onclick = f; };
+      on('shipExp', () => { G.shipOrder('expedition') ? G.sfx('done') : G.sfx('error'); updateInfo(); });
+      on('shipSet', () => { G.shipOrder('settlers', 4) ? G.sfx('click') : G.sfx('error'); updateInfo(); });
+      on('shipBld', () => { G.shipOrder('builder', 1) ? G.sfx('click') : G.sfx('error'); updateInfo(); });
+      on('openTrade', () => { G.sfx('click'); show(info, false); trade._h = null; fillTrade(); show(trade, true); });
       const pb = $('infoPause');
       if (pb) pb.onclick = () => { G.setPaused(b, !b.paused); G.sfx('click'); updateInfo(); };
       const prb = $('infoPrio');
@@ -335,14 +373,136 @@
   }
   $('bannerClose').onclick = () => show($('banner'), false);
 
+  // ---------- Zu einem Gebäude springen ----------
+  function focus(b) {
+    const [wx, wy] = W.toWorld(b.x + b.size / 2, b.y + b.size / 2);
+    G.cam.x = wx; G.cam.y = wy + 40 / G.cam.z; G.clampCam();
+    for (const id of ['overview', 'store', 'gameMenu', 'buildMenu', 'tradeSheet']) show($(id), false);
+    st.selected = b; openInfo(b);
+  }
+  ui.focus = focus;
+  const ALERT_TEXT = { tool: 'Kein Werkzeug', worker: 'Keine freien Bewohner', full: 'Betrieb voll', storefull: 'Lager voll', input: 'Zutaten fehlen', none: 'Nichts in Reichweite', paused: 'Pausiert' };
+  const alertKind = b => (b.storeFull && b.out > 0 ? 'storefull' : b.alert);
+  const alertIcon = (b, k) => { const d = G.BUILDINGS[b.type]; return k === 'tool' ? 'tools' : k === 'worker' ? 'resident' : k === 'storefull' ? 'storage' : k === 'input' ? (b.missing === 'food' ? 'food' : b.missing || 'warn') : k === 'paused' ? 'pause' : k === 'none' ? (d.from ? d.from[0] : 'warn') : (d.produces && G.RESOURCES[d.produces] ? d.produces : 'warn'); };
+
+  // ---------- Engpass-Hinweis oben ----------
+  const chip = $('alertChip');
+  let alerts = [], alertIdx = 0;
+  function computeAlerts() {
+    const list = [], push = (prio, text, b, ic) => list.push({ prio, text, b, ic });
+    const by = k => st.buildings.filter(b => b.state === 'done' && alertKind(b) === k);
+    const tool = by('tool'); if (tool.length) push(10, `Kein Werkzeug (${tool.length})`, tool[0], 'tools');
+    const sf = by('storefull'); if (sf.length) push(9, 'Lager voll', sf[0], 'storage');
+    const hungry = st.units.filter(u => u.home && G.isHungry(u)); if (hungry.length) push(8, `Hunger (${hungry.length})`, hungry[0].home, 'food');
+    const waiting = st.buildings.filter(b => b.out >= 3);
+    if (waiting.length && G.freeResidents() === 0) push(7, 'Träger knapp', waiting.sort((a, c) => c.out - a.out)[0], 'resident');
+    const wk = by('worker'); if (wk.length) push(6, `Keine Bewohner (${wk.length})`, wk[0], 'resident');
+    const inp = by('input'); if (inp.length) push(5, `Zutaten fehlen (${inp.length})`, inp[0], alertIcon(inp[0], 'input'));
+    const none = by('none'); if (none.length) push(4, `Nichts in Reichweite (${none.length})`, none[0], alertIcon(none[0], 'none'));
+    return list.sort((a, b) => b.prio - a.prio);
+  }
+  chip.onclick = () => { if (!alerts.length) return; G.sfx('click'); const a = alerts[alertIdx % alerts.length]; alertIdx++; focus(a.b); };
+  function updateChip() {
+    alerts = computeAlerts();
+    document.body.classList.toggle('has-alert', alerts.length > 0);
+    if (!alerts.length) { chip.classList.add('hidden'); return; }
+    const a = alerts[0];
+    const h = `${icon('warn')}<span>${a.text}</span>${alerts.length > 1 ? `<small>+${alerts.length - 1}</small>` : ''}`;
+    if (chip._h !== h) { chip.innerHTML = h; chip._h = h; }
+    chip.classList.remove('hidden');
+  }
+
+  // ---------- Betriebsübersicht ----------
+  const ov = $('overview');
+  $('listBtn').innerHTML = icon('list', 'ico big');
+  $('listBtn').onclick = () => { G.unlockAudio(); G.sfx('click'); closeInfo(); show(menu, false); ov._h = null; fillOverview(); show(ov, true); };
+  $('overviewClose').onclick = () => show(ov, false);
+  function fillOverview() {
+    const groups = [['Lager & Häfen', b => G.BUILDINGS[b.type].storage], ['Wohnen', b => G.BUILDINGS[b.type].house]]
+      .concat(Object.entries(G.BUILD_CATS).map(([c, n]) => [n, b => G.BUILDINGS[b.type].cat === c && !G.BUILDINGS[b.type].house && !G.BUILDINGS[b.type].storage]));
+    let h = '';
+    for (const [name, test] of groups) {
+      const bs = st.buildings.filter(test); if (!bs.length) continue;
+      h += `<h3>${name} <small>(${bs.length})</small></h3>`;
+      for (const b of bs) {
+        const d = G.BUILDINGS[b.type], k = alertKind(b), isle = b.isl !== st.hq.isl ? ' · ferne Insel' : '';
+        const txt = b.state === 'site' ? `Baustelle ${Math.round(b.progress * 100)}%` : d.house ? `${d.tiers[b.tier - 1].name} · ${G.houseSlots(b)} Plätze` : (b.status || (d.storage ? 'bereit' : ''));
+        h += `<button class="orow" data-id="${b.id}"><img src="${S.buildingPreview(b.type === 'house' && b.tier > 1 ? 'house' + b.tier : b.type)}" alt=""><span><b>${d.name}</b>${b.prio ? ' ★' : ''}<small>${txt}${isle}</small></span>${k ? `<span class="oal">${icon(alertIcon(b, k))}<small>${ALERT_TEXT[k] || ''}</small></span>` : '<span class="oal ok">✓</span>'}</button>`;
+      }
+    }
+    if (!h) h = '<p class="snote">Noch keine Gebäude.</p>';
+    if (ov._h === h) return;
+    $('overviewBody').innerHTML = h; ov._h = h;
+    for (const el of ov.querySelectorAll('.orow')) el.onclick = () => { const b = st.buildings.find(o => o.id === +el.dataset.id); if (b) { G.sfx('click'); focus(b); } };
+  }
+
+  // ---------- Markt ----------
+  const trade = $('tradeSheet');
+  $('tradeClose').onclick = () => show(trade, false);
+  function fillTrade() {
+    let h = `<p class="snote" style="margin:0 0 8px">${icon('gold')} Gold: <b>${st.res.gold}</b> · Verkaufen bringt den Preis, Kaufen kostet das Doppelte. Automatik: über der Grenze wird verkauft, darunter gekauft (alle ${G.CFG.TRADE_INTERVAL} s).</p>`;
+    for (const k of Object.keys(G.PRICES)) {
+      const t = st.trade[k] || {}, p = G.price(k);
+      h += `<div class="trow">${icon(k)}<span class="tname"><b>${G.RESOURCES[k].name}</b><small>${st.res[k]} im Lager<br>${p}/${p * 2} ${icon('gold')}</small></span>
+        <button class="btn small tb" data-k="${k}" data-d="sell" ${st.res[k] > 0 ? '' : 'disabled'}>−5</button>
+        <button class="btn small tb ok" data-k="${k}" data-d="buy" ${st.res.gold >= p * 2 ? '' : 'disabled'}>+5</button>
+        <label class="tauto">ab<input type="number" inputmode="numeric" min="0" data-k="${k}" data-d="sell" value="${t.sell ?? ''}" placeholder="–" aria-label="Automatisch verkaufen über"></label>
+        <label class="tauto">bis<input type="number" inputmode="numeric" min="0" data-k="${k}" data-d="buy" value="${t.buy ?? ''}" placeholder="–" aria-label="Automatisch kaufen unter"></label></div>`;
+    }
+    h = h.replace('<div class="trow">', '<div class="thead"><span></span><span></span><span>Verk.</span><span>Kauf</span><span>Auto-Verk.</span><span>Auto-Kauf</span></div><div class="trow">');
+    if (trade._h === h) return;
+    const focused = document.activeElement && trade.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
+    if (focused) return; // nicht neu zeichnen, während getippt wird
+    $('tradeBody').innerHTML = h; trade._h = h;
+    for (const el of trade.querySelectorAll('.tb')) el.onclick = () => { const n = G.trade(el.dataset.k, el.dataset.d, 5); G.sfx(n ? 'coin' : 'error'); trade._h = null; fillTrade(); };
+    for (const el of trade.querySelectorAll('input')) el.onchange = () => {
+      const k = el.dataset.k, v = el.value === '' ? null : Math.max(0, Math.floor(+el.value));
+      st.trade[k] = st.trade[k] || {}; st.trade[k][el.dataset.d] = v; trade._h = null;
+    };
+  }
+
+  // ---------- Minikarte ----------
+  const mm = $('minimap'), mg = mm.getContext('2d'), N = W.N;
+  mm.width = N * 2 + 4; mm.height = N + 4;
+  let mmT = 0;
+  const TCOL = ['#2a5a9a', '#e2c47e', '#5d9e3c', '#857c72'];
+  function drawMinimap() {
+    const img = mg.createImageData(mm.width, mm.height), d = img.data;
+    const put = (px, py, c) => { if (px < 0 || py < 0 || px >= mm.width || py >= mm.height) return; const i = (py * mm.width + px) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255; };
+    const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+    const cols = TCOL.map(hex), fog = hex('#0c111d'), tree = hex('#2f6e2b'), road = hex('#b8946a'), bld = hex('#ffe38a'), hqc = hex('#ff6a4a'), shipc = hex('#ffffff');
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const i = W.idx(x, y), px = x - y + N + 1, py = ((x + y) >> 1) + 1;
+      let c = !W.explored[i] ? fog : W.road[i] ? road : W.buildingAt[i] >= 0 ? (st.hq && W.buildingAt[i] === st.hq.id ? hqc : bld) : W.nature.get(i)?.kind === 'tree' ? tree : cols[W.tiles[i]];
+      put(px, py, c); put(px + 1, py, c);
+    }
+    if (st.ship) { const px = Math.floor(st.ship.x) - Math.floor(st.ship.y) + N + 1, py = ((Math.floor(st.ship.x) + Math.floor(st.ship.y)) >> 1) + 1; put(px, py, shipc); put(px + 1, py, shipc); put(px, py - 1, shipc); }
+    mg.putImageData(img, 0, 0);
+    // sichtbarer Ausschnitt
+    const [vw, vh] = G.viewSize(), toM = (sx, sy) => { const [wx, wy] = G.screenToWorld(sx, sy), [ox] = W.toWorld(0, 0); return [(wx - ox) / 16 + N + 1, (wy - 16) / 16 + 1]; };
+    const [ax, ay] = toM(0, 0), [bx, by] = toM(vw, vh);
+    mg.strokeStyle = '#ffffff'; mg.lineWidth = 1; mg.strokeRect(Math.round(ax) + 0.5, Math.round(ay) + 0.5, Math.round(bx - ax), Math.round(by - ay));
+  }
+  mm.addEventListener('pointerdown', e => {
+    e.stopPropagation(); G.unlockAudio();
+    const r = mm.getBoundingClientRect(), mx = (e.clientX - r.left) * mm.width / r.width, my = (e.clientY - r.top) * mm.height / r.height;
+    const [ox] = W.toWorld(0, 0);
+    G.cam.x = (mx - N - 1) * 16 + ox; G.cam.y = (my - 1) * 16 + 16; G.clampCam(); drawMinimap();
+  });
+
   // ---------- pro Frame ----------
   ui.update = function () {
     setText('speedBtn', `${G.speed}×`);
     setText('r-wood', st.res.wood); setText('r-stone', st.res.stone); setText('r-tools', st.res.tools); setText('r-food', G.foodCount());
-    setText('r-res', G.freeResidents()); setText('r-bld', st.builders); setText('r-donk', G.totalDonkeys());
+    setText('r-res', G.freeResidents()); setText('r-bld', G.allBuilders()); setText('r-donk', G.totalDonkeys());
     updateQuest(); updateInfo();
     if (!store.classList.contains('hidden')) fillStore();
     if (!gm.classList.contains('hidden')) fillGameMenu();
+    if (!ov.classList.contains('hidden')) fillOverview();
+    if (!trade.classList.contains('hidden')) fillTrade();
+    setText('r-gold', st.res.gold);
+    const now = performance.now();
+    if (now - mmT > 400) { mmT = now; drawMinimap(); updateChip(); }
     if (!menu.classList.contains('hidden') && menu._res !== JSON.stringify(st.res)) { menu._res = JSON.stringify(st.res); fillMenu(); }
   };
 })();

@@ -15,12 +15,18 @@
     const def = G.BUILDINGS[type];
     for (let j = 0; j < def.size; j++) for (let i = 0; i < def.size; i++) {
       const tx = x + i, ty = y + j;
-      if (!W.inside(tx, ty) || W.tiles[W.idx(tx, ty)] !== (def.terrain === 'mountain' ? 3 : 2) || !W.isExplored(tx, ty)) return false;
+      const tt = W.inside(tx, ty) ? W.tiles[W.idx(tx, ty)] : 0;
+      if (!W.inside(tx, ty) || !W.isExplored(tx, ty)) return false;
+      if (def.terrain === 'mountain' ? tt !== 3 : def.terrain === 'coast' ? !(tt === 1 || tt === 2) || !W.waterNeighbor(tx, ty) : tt !== 2) return false;
       if (W.buildingAt[W.idx(tx, ty)] >= 0 || W.isRoad(tx, ty)) return false;
       const n = W.nature.get(W.idx(tx, ty)); if (n && n.kind !== 'bush') return false;
     }
     const [fx, fy] = frontTile({ x, y, size: def.size });
-    return W.walkable(fx, fy); // Eingang muss frei sein
+    if (!W.walkable(fx, fy)) return false; // Eingang muss frei sein
+    const isl = W.islandAt(x, y);
+    if (def.island && isl !== def.island) return false;
+    if (st.hq && isl !== st.hq.isl && !kontorOf(isl)) return false; // fremde Insel erst mit Kontor
+    return true;
   };
   const avail = k => st.res[k] - st.resRes[k];
   G.available = avail;
@@ -31,7 +37,7 @@
     const def = G.BUILDINGS[type];
     const b = { id: st.nextId++, type, x, y, size: def.size, state, progress: state === 'done' ? 1 : 0,
       builder: null, worker: null, workerHome: false, produced: 0, status: '',
-      out: 0, outRes: 0, inn: {}, innInc: {}, paused: false, tier: 1, unmet: 0, cloth: false, needT: 0, idle: 0, donk: 0, angle: 0, working: false, level: 1, alert: null };
+      isl: W.islandAt(x, y), bld: 0, out: 0, outRes: 0, inn: {}, innInc: {}, paused: false, tier: 1, unmet: 0, cloth: false, needT: 0, idle: 0, donk: 0, angle: 0, working: false, level: 1, alert: null };
     for (let j = 0; j < def.size; j++) for (let i = 0; i < def.size; i++) {
       W.buildingAt[W.idx(x + i, y + j)] = b.id; W.nature.delete(W.idx(x + i, y + j));
     }
@@ -42,7 +48,7 @@
   }
   G.placeBuilding = function (type, x, y) {
     if (!G.canPlace(type, x, y) || !G.canAfford(type) || !G.isUnlocked(type)) return null;
-    for (const [k, v] of Object.entries(G.BUILDINGS[type].cost)) st.res[k] -= v;
+    for (const [k, v] of Object.entries(G.BUILDINGS[type].cost)) { st.res[k] -= v; flow(k, v, 'c'); }
     const b = addBuilding(type, x, y, 'site');
     G.sfx('place'); dust(b, 10);
     return b;
@@ -87,7 +93,7 @@
   function spawn(kind, b) {
     const [dx, dy] = doorPoint(b);
     const u = { id: st.nextId++, kind, x: dx, y: dy, path: [], face: 1, anim: 0, action: 'walk',
-      carry: null, hidden: false, timer: 0, lastTile: -1 };
+      carry: null, hidden: false, timer: 0, lastTile: -1, isl: b.isl };
     st.units.push(u);
     return u;
   }
@@ -119,7 +125,7 @@
     }
     u.anim += dt * (onRoad ? 1.4 : 1);
     const ti = W.idx(Math.floor(u.x), Math.floor(u.y));
-    if (ti !== u.lastTile) { u.lastTile = ti; W.reveal(u.x, u.y, CFG.UNIT_SIGHT); }
+    if (ti !== u.lastTile) { u.lastTile = ti; W.reveal(u.x, u.y, u.kind === 'scout' ? CFG.SCOUT_SIGHT : CFG.UNIT_SIGHT); }
     if (!u.path.length && u.onArrive) { const cb = u.onArrive; u.onArrive = null; cb(); }
   }
 
@@ -127,12 +133,22 @@
   const storages = () => st.buildings.filter(b => G.BUILDINGS[b.type].storage && b.state === 'done');
   // Wohnorte freier Bewohner: Lager und fertige Wohnhäuser
   const homes = () => st.buildings.filter(b => b.state === 'done' && (G.BUILDINGS[b.type].storage || G.BUILDINGS[b.type].house));
-  const nearestHome = (b, test = () => true) => homes().filter(test).sort((a, c) => dist(a, b) - dist(c, b))[0];
-  const nearestStorage = (b, test = () => true) => storages().filter(test).sort((a, c) => dist(a, b) - dist(c, b))[0];
+  const islOf = o => (o.isl != null ? o.isl : W.islandAt(Math.floor(o.x), Math.floor(o.y)));
+  const nearestHome = (b, test = () => true) => { const i = islOf(b); return homes().filter(h => h.isl === i && test(h)).sort((a, c) => dist(a, b) - dist(c, b))[0]; };
+  const nearestStorage = (b, test = () => true) => { const i = islOf(b); return storages().filter(h => h.isl === i && test(h)).sort((a, c) => dist(a, b) - dist(c, b))[0]; };
+  const kontorOf = isl => st.buildings.find(b => b.type === 'kontor' && b.isl === isl);
+  G.kontorOf = kontorOf;
+  // Handwerker-Vorrat je Insel: Hauptinsel im Hauptquartier, ferne Insel im Kontor
+  function builderPool(isl) {
+    if (!st.hq || isl === st.hq.isl) return { n: () => st.builders, take: () => st.builders--, give: () => st.builders++, at: st.hq };
+    const k = kontorOf(isl);
+    return k && { n: () => k.bld, take: () => k.bld--, give: () => k.bld++, at: k };
+  }
   const lvl = b => G.BUILDINGS[b.type].levels[b.level - 1];
   G.storageLevel = lvl;
   G.capacity = () => storages().reduce((a, b) => a + lvl(b).cap, 0);
   G.houseSlots = b => { const t = G.BUILDINGS.house.tiers[b.tier - 1]; return t.slots + (b.tier === 2 && b.cloth ? 2 : 0); };
+  G.isUnlockedTier3 = () => st.buildings.some(b => b.type === 'house' && b.tier === 3);
   G.popCap = () => storages().reduce((a, b) => a + lvl(b).house, 0) + st.buildings.reduce((a, b) => a + (b.type === 'house' && b.state === 'done' ? G.houseSlots(b) : 0), 0);
   const storeRoom = k => G.capacity() - st.res[k] - st.resInc[k];
   G.storeRoom = storeRoom;
@@ -150,19 +166,22 @@
   G.freeResidents = () => homes().reduce((a, b) => a + b.idle, 0);
   G.freeDonkeys = () => storages().reduce((a, b) => a + b.donk, 0);
   G.totalDonkeys = () => G.freeDonkeys() + st.units.filter(u => u.kind === 'donkey').length;
-  G.population = () => G.freeResidents() + st.builders + st.units.filter(u => u.kind !== 'donkey').length;
+  G.allBuilders = () => st.builders + st.buildings.reduce((a, b) => a + (b.bld || 0), 0);
+  G.population = () => G.freeResidents() + G.allBuilders() + st.units.filter(u => u.kind !== 'donkey').length + (st.ship ? st.ship.people + st.ship.builders : 0);
   G.waiting = k => st.buildings.reduce((a, b) => a + (G.BUILDINGS[b.type].produces === k ? b.out : 0), 0);
   // Figur kehrt zum nächsten Lager zurück und ist dort wieder frei
   function goStore(u, from) {
     const near = from || { x: u.x, y: u.y, size: 0 };
+    if (u.isl == null) u.isl = islOf(near);
     const s = (u.kind === 'donkey' ? nearestStorage(near) : nearestHome(near)) || st.hq;
+    const pool = u.kind === 'builder' && (builderPool(u.isl) || builderPool(st.hq.isl));
     const done = () => {
       removeUnit(u);
       const t = alive(s) ? s : st.hq;
-      if (u.kind === 'donkey') t.donk++; else if (u.kind === 'builder') st.builders++; else t.idle++;
+      if (u.kind === 'donkey') t.donk++; else if (u.kind === 'builder') pool.give(); else t.idle++;
     };
     u.carry = null; u.load = 0; u.task = null;
-    if (!enter(u, u.kind === 'builder' ? st.hq : s, done)) done();
+    if (!enter(u, u.kind === 'builder' ? pool.at : s, done)) done();
   }
 
   // ---------- Bauen ----------
@@ -177,10 +196,11 @@
     return opts[0];
   }
   function assignBuilder(b) {
-    const u = spawn('builder', st.hq); u.carry = 'planks';
+    const pool = builderPool(b.isl); if (!pool || pool.n() <= 0) return;
+    const u = spawn('builder', pool.at); u.carry = 'planks';
     const spot = standNear(b);
     if (!spot || !walkTo(u, spot[0], spot[1], null, () => startBuilding(u, b))) { removeUnit(u); return; }
-    st.builders--; b.builder = u; b.status = 'Handwerker ist unterwegs';
+    pool.take(); b.builder = u; b.status = 'Handwerker ist unterwegs';
   }
   function startBuilding(u, b) {
     u.carry = null; u.action = 'hammer'; u.timer = 0; u.site = b;
@@ -210,6 +230,7 @@
       G.sfx('done'); dust(b, 16); floatText(b, 'Fertig!', '#ffe38a');
       if (def.animal) for (let i = 0; i < def.animals; i++) spawnHerd(b);
       if (def.house) moveInto(b, def.tiers[0].slots);
+      if (b.type === 'harbor' && !st.ship) createShip(b);
       goStore(u, b);
     }
   }
@@ -242,8 +263,9 @@
       return best;
     }
     let best = null, bd = Infinity;
+    const isl = islOf(near);
     for (const b of st.buildings) {
-      if (G.BUILDINGS[b.type].produces !== k || b.out - b.outRes <= 0) continue;
+      if (G.BUILDINGS[b.type].produces !== k || b.out - b.outRes <= 0 || b.isl !== isl) continue;
       const d = dist(b, near); if (d < bd) { bd = d; best = { b, store: false, n: b.out - b.outRes }; }
     }
     if (avail(k) > 0) {
@@ -280,6 +302,7 @@
       return goStore(u, src.b);
     }
     u.carry = k; u.load = got;
+    if (!u.task.toStore) flow(k, got, 'c'); // geht an einen Verarbeiter = Verbrauch
     deliverTo(u, dst.b);
   }
   function deliverTo(u, b) {
@@ -325,10 +348,10 @@
     for (const t of needs) {
       if (t.need) {
         const src = findSource(t.k, t.c); if (!src) continue;
-        if (!startTransport(src, { b: t.c }, src.k, t.room, t.k)) return;
+        if (!startTransport(src, { b: t.c }, src.k, t.room, t.k)) continue;
       } else {
         const s = nearestStorage(t.p); if (!s) continue;
-        if (!startTransport({ b: t.p, store: false, n: t.n }, { b: s }, t.k, t.room)) return;
+        if (!startTransport({ b: t.p, store: false, n: t.n }, { b: s }, t.k, t.room)) continue;
       }
     }
   }
@@ -490,6 +513,23 @@
       hit: (u, a) => chips({ x: a.x - 0.5, y: a.y - 0.5 }, ['#ffffff', '#f0ece4']),
       finish: (u, a) => { a.milkT = 30; return 'wool'; },
     },
+    scout: {
+      action: 'look', step: 0.75, sfx: null,
+      text: { rest: 'Späher ruht sich aus', go: 'Erkundet unbekanntes Land', work: 'Hält Ausschau', back: 'Kehrt zum Wachturm zurück', none: 'Alles in Reichweite ist erkundet' },
+      find(b) { // nächstes unerforschtes Landfeld am Rand des Bekannten
+        const [cx, cy] = center(b), R = G.BUILDINGS[b.type].workRadius, opts = [];
+        for (const [x, y] of rangeTiles(b, R)) {
+          if (W.isExplored(x, y) || W.islandAt(x, y) !== b.isl) continue;
+          let edge = false; for (let j = -1; j <= 1 && !edge; j++) for (let i = -1; i <= 1; i++) if (W.isExplored(x + i, y + j)) { edge = true; break; }
+          if (edge) opts.push({ x, y, d: Math.hypot(x - cx, y - cy) + Math.random() * 4 });
+        }
+        return opts.sort((a, c) => a.d - c.d)[0] || null;
+      },
+      stand: (u, t) => ({ tile: [t.x, t.y], end: [t.x + 0.5, t.y + 0.5] }),
+      hit: () => {},
+      finish(u, t) { W.reveal(t.x + 0.5, t.y + 0.5, CFG.SCOUT_SIGHT + 1); u.home.produced++; return null; },
+    },
+    spicer: { processor: true, text: { rest: 'Gewürzbauer ruht sich aus', work: 'Erntet Gewürze', none: '' } },
     miller: { processor: true, text: { rest: 'Müller wartet', work: 'Mahlt Mehl', none: 'Wartet auf Weizen' } },
     baker: { processor: true, text: { rest: 'Bäcker wartet', work: 'Backt Brot', none: 'Wartet auf Mehl' } },
     cheesemaker: { processor: true, text: { rest: 'Käser wartet', work: 'Macht Käse', none: 'Wartet auf Milch' } },
@@ -513,6 +553,8 @@
     else if (k === 'water') { for (const [tx, ty] of rangeTiles(b)) if (W.walkable(tx, ty) && [[1, 0], [0, 1], [-1, 0], [0, -1]].some(([dx, dy]) => W.isWater(tx + dx, ty + dy))) n++; }
     else if (k === 'sapling' || k === 'field') { for (const [tx, ty] of rangeTiles(b)) if (k === 'sapling' ? plantable(tx, ty) : fieldFree(tx, ty)) n++; }
     else if (k === 'cow' || k === 'sheep') n = def.animals;
+    else if (k === 'fog') { for (const [tx, ty] of rangeTiles(b)) if (!W.isExplored(tx, ty) && W.islandAt(tx, ty) === W.islandAt(x, y)) n++; }
+    else if (k === 'goldVein') { for (const t of W.nature.values()) if (t.kind === 'vein' && t.res === 'gold' && inRange(b, t.x, t.y)) n += t.amount; }
     else if (k === 'oreVein' || k === 'coalVein') { for (const t of W.nature.values()) if (t.kind === 'vein' && t.res === def.vein && inRange(b, t.x, t.y)) n += t.amount; }
     return n;
   };
@@ -537,7 +579,7 @@
       if (b.paused) { b.status = 'Pausiert'; b.alert = 'paused'; u.timer = 1; return; }
       if (def.produces && b.out >= CFG.OUT_MAX) { b.status = 'Voll – wartet auf Träger'; b.alert = 'full'; u.timer = 2; return; }
       const t = job.find(b, u);
-      if (!t) { b.status = job.text.none; b.alert = 'none'; u.timer = 3; return; }
+      if (!t) { b.status = job.text.none; b.alert = u.kind === 'scout' ? null : 'none'; u.timer = 3; return; }
       b.alert = null;
       const spot = job.stand ? job.stand(u, t) : spotNextTo(u, t.x, t.y);
       if (!spot) { u.timer = 2; return; }
@@ -566,8 +608,22 @@
       }
     }
   }
+  // Produktionsstatistik: hergestellt (p) und verbraucht (c) in 10-s-Fächern über die letzte Minute
+  st.flow = []; let flowAt = -1;
+  function flow(k, n, type) {
+    const slot = Math.floor(st.time / 10);
+    if (slot !== flowAt) { flowAt = slot; st.flow.push({ slot, p: {}, c: {} }); if (st.flow.length > 7) st.flow.shift(); }
+    const f = st.flow[st.flow.length - 1][type]; f[k] = (f[k] || 0) + n;
+  }
+  G.flow = flow;
+  G.flowRate = (k, type) => { // pro Minute (Spielzeit)
+    const now = Math.floor(st.time / 10), win = st.flow.filter(f => f.slot > now - 6);
+    if (!win.length) return 0;
+    const span = Math.max(10, Math.min(60, st.time - win[0].slot * 10));
+    return win.reduce((a, f) => a + (f[type][k] || 0), 0) * 60 / span;
+  };
   function produce(b, def, n = 1) {
-    b.out += n; st.stats[def.produces] += n; b.produced += n;
+    b.out += n; st.stats[def.produces] += n; b.produced += n; flow(def.produces, n, 'p');
     floatText(b, `+${n} ${G.RESOURCES[def.produces].name}`, '#ffd48a'); G.sfx('coin');
   }
   const veinIn = b => { const d = G.BUILDINGS[b.type]; for (const n of W.nature.values()) if (n.kind === 'vein' && n.res === d.vein && n.amount > 0 && inRange(b, n.x, n.y)) return n; return null; };
@@ -645,6 +701,123 @@
     if (st.deerT > CFG.DEER_RESPAWN) { st.deerT = 0; if (st.animals.filter(a => a.kind === 'deer').length < CFG.DEER_MAX) spawnDeer(false); }
   }
 
+  // ---------- Schiff: Expedition und Überfahrten zur fernen Insel ----------
+  st.ship = null;
+  function createShip(h) {
+    const w = W.waterNeighbor(h.x, h.y) || W.waterNeighbor(h.x, h.y + 1); if (!w) return;
+    st.ship = { home: h.id, x: w[0] + 0.5, y: w[1] + 0.5, dock: w, path: [], state: 'idle', task: null, people: 0, builders: 0, face: 1, anim: 0 };
+    floatText(h, 'Das Schiff liegt bereit!', '#bfe7a0');
+  }
+  const shipHome = () => st.ship && st.buildings.find(b => b.id === st.ship.home);
+  // freie Bewohner einer Insel abziehen (aus Häusern und Lagern)
+  function takeResidents(n, isl) {
+    let got = 0;
+    for (const h of homes().filter(o => o.isl === isl).sort((a, c) => c.idle - a.idle)) { const k = Math.min(h.idle, n - got); h.idle -= k; got += k; if (got >= n) break; }
+    return got;
+  }
+  const freeOn = isl => homes().filter(o => o.isl === isl).reduce((a, b) => a + b.idle, 0);
+  G.freeOn = freeOn;
+  // Prüft, ob ein Auftrag möglich ist; Rückgabe: Fehlertext oder null
+  G.shipCheck = function (kind) {
+    const sh = st.ship; if (!sh) return 'Kein Schiff – baue zuerst einen Hafen.';
+    if (sh.state !== 'idle') return 'Das Schiff ist unterwegs.';
+    if (!W.isle2Dock) return 'Keine ferne Insel gefunden.';
+    const main = st.hq.isl, E = CFG.EXPEDITION;
+    if (kind === 'expedition') {
+      if (kontorOf(2)) return 'Die ferne Insel ist schon besiedelt.';
+      if (!Object.entries(E.cost).every(([k, v]) => avail(k) >= v)) return 'Zu wenig Material für die Expedition.';
+      if (freeOn(main) < E.residents) return `Es braucht ${E.residents} freie Bewohner.`;
+      if (st.builders < E.builders) return 'Es braucht einen freien Handwerker.';
+      return null;
+    }
+    if (!kontorOf(2)) return 'Erst eine Expedition schicken.';
+    if (kind === 'settlers' && freeOn(main) < 1) return 'Keine freien Bewohner auf der Hauptinsel.';
+    if (kind === 'builder' && st.builders < 1) return 'Kein freier Handwerker.';
+    return null;
+  };
+  G.shipOrder = function (kind, n) {
+    if (G.shipCheck(kind)) return false;
+    const sh = st.ship, main = st.hq.isl, E = CFG.EXPEDITION;
+    if (kind === 'expedition') {
+      for (const [k, v] of Object.entries(E.cost)) { st.res[k] -= v; flow(k, v, 'c'); }
+      sh.people = takeResidents(E.residents, main); st.builders -= E.builders; sh.builders = E.builders;
+    } else if (kind === 'settlers') sh.people = takeResidents(Math.min(n || 4, freeOn(main)), main);
+    else if (kind === 'builder') { const k = Math.min(n || 1, st.builders); st.builders -= k; sh.builders = k; }
+    const tgt = W.waterNeighbor(...W.isle2Dock);
+    const path = tgt && W.findSeaPath(Math.floor(sh.x), Math.floor(sh.y), tgt[0], tgt[1]);
+    if (!path) { st.builders += sh.builders; shipHome().idle += sh.people; sh.people = sh.builders = 0; return false; }
+    sh.path = path; sh.state = 'out'; sh.task = kind; G.sfx('place');
+    return true;
+  };
+  function updateShip(dt) {
+    const sh = st.ship; if (!sh) return;
+    if (!shipHome()) { st.hq.idle += sh.people; st.builders += sh.builders; st.ship = null; return; } // Hafen abgerissen
+    sh.anim += dt;
+    if (sh.path.length) {
+      let rest = CFG.SHIP_SPEED * dt;
+      while (rest > 0 && sh.path.length) {
+        const [tx, ty] = sh.path[0], dx = tx - sh.x, dy = ty - sh.y, d = Math.hypot(dx, dy);
+        if (Math.abs(dx - dy) > 0.05) sh.face = dx - dy > 0 ? 1 : -1;
+        if (d <= rest) { sh.x = tx; sh.y = ty; sh.path.shift(); rest -= d; } else { sh.x += dx / d * rest; sh.y += dy / d * rest; rest = 0; }
+      }
+      W.reveal(sh.x, sh.y, 3);
+      if (sh.path.length) return;
+      if (sh.state === 'out') arriveIsland(); else { sh.state = 'idle'; sh.task = null; }
+      return;
+    }
+    // automatische Überfahrten: fehlende Handwerker und Arbeiter auf der fernen Insel
+    const k = sh.state === 'idle' && kontorOf(2);
+    if (!k) return;
+    const sites = st.buildings.filter(b => b.isl === k.isl && (b.state === 'site' || b.upgrading) && !b.builder).length;
+    const jobs = st.buildings.filter(b => b.isl === k.isl && b.state === 'done' && G.BUILDINGS[b.type].job && !b.worker && !b.paused).length;
+    if (sites > k.bld && st.builders > 0) G.shipOrder('builder', Math.min(2, sites - k.bld));
+    else if (jobs > freeOn(k.isl) && freeOn(st.hq.isl) > 2) G.shipOrder('settlers', Math.min(4, jobs - freeOn(k.isl), freeOn(st.hq.isl) - 2));
+  }
+  function arriveIsland() {
+    const sh = st.ship, [x, y] = W.isle2Dock;
+    let k = kontorOf(2);
+    if (!k) {
+      W.nature.delete(W.idx(x, y));
+      k = addBuilding('kontor', x, y, 'done');
+      W.reveal(x + 0.5, y + 0.5, 8); st.stats.kontor = 1;
+      floatText(k, 'Kontor gegründet!', '#ffe38a'); G.sfx('done');
+    }
+    k.idle += sh.people; k.bld += sh.builders;
+    if (sh.people || sh.builders) floatText(k, `${sh.people + sh.builders} Siedler kommen an`, '#bfe7a0');
+    sh.people = 0; sh.builders = 0;
+    const home = shipHome(), back = W.findSeaPath(Math.floor(sh.x), Math.floor(sh.y), sh.dock[0], sh.dock[1]);
+    sh.path = back || []; sh.state = 'back';
+    if (!back) { sh.x = sh.dock[0] + 0.5; sh.y = sh.dock[1] + 0.5; sh.state = 'idle'; }
+  }
+
+  // ---------- Markt: Handel mit Gold ----------
+  st.trade = {}; // k -> { sell: Grenze|null, buy: Grenze|null }
+  st.tradeT = 0;
+  G.hasMarket = () => st.buildings.some(b => b.type === 'market' && b.state === 'done');
+  G.price = k => G.PRICES[k] || 1;
+  G.trade = function (k, dir, n = 5) {
+    if (!G.hasMarket() || !G.PRICES[k]) return 0;
+    if (dir === 'sell') {
+      n = Math.min(n, Math.max(0, avail(k))); if (!n) return 0;
+      st.res[k] -= n; st.res.gold += n * G.price(k); st.stats.sold = (st.stats.sold || 0) + n;
+      flow(k, n, 'c'); flow('gold', n * G.price(k), 'p');
+    } else {
+      n = Math.min(n, Math.floor(avail('gold') / (G.price(k) * 2)), Math.max(0, storeRoom(k))); if (!n) return 0;
+      st.res.gold -= n * G.price(k) * 2; st.res[k] += n;
+      flow('gold', n * G.price(k) * 2, 'c'); flow(k, n, 'p');
+    }
+    return n;
+  };
+  function autoTrade(dt) {
+    st.tradeT += dt; if (st.tradeT < CFG.TRADE_INTERVAL) return;
+    st.tradeT = 0;
+    if (!G.hasMarket()) return;
+    for (const [k, t] of Object.entries(st.trade)) {
+      if (t.sell != null && avail(k) > t.sell) G.trade(k, 'sell', Math.min(5, avail(k) - t.sell));
+      if (t.buy != null && avail(k) < t.buy) G.trade(k, 'buy', Math.min(5, t.buy - avail(k)));
+    }
+  }
+
   // ---------- Wohnhäuser: Aufstieg zum Bürgerhaus & Bedürfnisse ----------
   // Neue Bewohner ziehen ins Haus (nur so viele, wie die Wohnplätze erlauben)
   function moveInto(b, n) {
@@ -654,8 +827,9 @@
     floatText(b, `${n} Bewohner ziehen ein!`, '#bfe7a0'); G.sfx('done');
   }
   const has = k => avail(k) > 0;
-  const take = k => { st.res[k]--; };
-  G.houseNeeds = () => ({ bread: has('bread'), food2: has('cheese') || has('meat'), beer: has('beer'), cloth: has('cloth') });
+  const take = k => { st.res[k]--; flow(k, 1, 'c'); };
+  G.houseNeeds = () => ({ bread: has('bread'), food2: has('cheese') || has('meat'), beer: has('beer'), cloth: has('cloth'), spice: has('spice') });
+  const payCost = cost => { if (!Object.entries(cost).every(([k, v]) => avail(k) >= v)) return false; for (const [k, v] of Object.entries(cost)) { st.res[k] -= v; flow(k, v, 'c'); } return true; };
   function updateHouses(dt) {
     const def = G.BUILDINGS.house;
     for (const b of st.buildings) {
@@ -673,14 +847,27 @@
           G.sfx('done'); dust(b, 14); floatText(b, 'Bürgerhaus!', '#e8c0ff');
           moveInto(b, def.tiers[1].slots - def.tiers[0].slots);
         }
+      } else if (b.tier === 2 && (b.upT = (b.upT || 0) + dt) >= CFG.HOUSE_CHECK && !(b.upT = 0) && nd.bread && nd.food2 && nd.beer && nd.cloth && nd.spice) {
+        if (payCost(def.tiers[2].upCost)) { // Aufstieg zum Kaufmannshaus
+          take('bread'); take(has('cheese') ? 'cheese' : 'meat'); take('beer'); take('cloth'); take('spice');
+          b.tier = 3; b.unmet = 0; b.cloth = false; b.needT = 0;
+          G.sfx('done'); dust(b, 14); floatText(b, 'Kaufmannshaus!', '#ffe38a');
+          moveInto(b, def.tiers[2].slots - G.houseSlots({ tier: 2, cloth: false }));
+        }
       } else if (b.needT >= CFG.HOUSE_NEED) {
         b.needT = 0;
-        if (nd.bread && nd.food2 && nd.beer) { take('bread'); take(has('cheese') ? 'cheese' : 'meat'); take('beer'); b.unmet = 0; }
-        else b.unmet++;
-        const hadCloth = b.cloth;
-        b.cloth = nd.cloth; if (b.cloth) take('cloth');
-        if (b.cloth && !hadCloth) moveInto(b, 2);
-        if (b.unmet >= 2) { b.tier = 1; b.unmet = 0; b.cloth = false; floatText(b, 'Bürger ziehen aus', '#ff9a7a'); }
+        const base = nd.bread && nd.food2 && nd.beer && (b.tier < 3 || (nd.cloth && nd.spice));
+        if (base) {
+          take('bread'); take(has('cheese') ? 'cheese' : 'meat'); take('beer');
+          if (b.tier === 3) { take('cloth'); take('spice'); st.res.gold += CFG.TAX_GOLD; flow('gold', CFG.TAX_GOLD, 'p'); floatText(b, `+${CFG.TAX_GOLD} Gold Steuern`, '#ffe38a'); }
+          b.unmet = 0;
+        } else b.unmet++;
+        if (b.tier === 2) {
+          const hadCloth = b.cloth;
+          b.cloth = nd.cloth; if (b.cloth) take('cloth');
+          if (b.cloth && !hadCloth) moveInto(b, 2);
+        }
+        if (b.unmet >= 2) { b.tier--; b.unmet = 0; b.cloth = false; floatText(b, b.tier === 2 ? 'Kaufleute ziehen aus' : 'Bürger ziehen aus', '#ff9a7a'); }
       }
     }
   }
@@ -696,7 +883,7 @@
     if (u.food > 0) return;
     const k = FOODS.filter(f => avail(f) > 0).sort((a, c) => G.RESOURCES[c].food - G.RESOURCES[a].food)[0];
     if (k) {
-      st.res[k]--; st.stats.eaten++; u.food = G.RESOURCES[k].food; u.warned = false;
+      st.res[k]--; st.stats.eaten++; u.food = G.RESOURCES[k].food; u.warned = false; flow(k, 1, 'c');
       floatText(u.home, `isst ${G.RESOURCES[k].name}`, '#f0d0a0');
     } else if (!u.warned) { u.warned = true; floatText(u.home, 'Hunger!', '#ff9a7a'); }
   }
@@ -739,7 +926,7 @@
     for (const [r, v] of Object.entries(def.cost || {})) st.res[r] += Math.floor(v * k);
     for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) W.buildingAt[W.idx(b.x + i, b.y + j)] = -1;
     st.buildings.splice(st.buildings.indexOf(b), 1);
-    if (def.storage || def.house) { st.hq.idle += b.idle; st.hq.donk += b.donk; }
+    if (def.storage || def.house) { st.hq.idle += b.idle; st.hq.donk += b.donk; st.builders += b.bld || 0; }
     for (const [i, n] of W.nature) if (n.kind === 'field' && n.owner === b.id) W.nature.delete(i);
     st.animals = st.animals.filter(a => a.owner !== b.id);
     if (b.builder && st.units.includes(b.builder)) sendHome(b.builder);
@@ -804,7 +991,7 @@
   // Figuren unterwegs werden beim Speichern "nach Hause geschickt": Arbeiter sitzen danach
   // in ihrem Haus, Träger/Esel/Handwerker im Lager. Getragene Waren landen im Lager.
   const B_KEYS = ['id', 'type', 'x', 'y', 'size', 'state', 'progress', 'produced', 'out', 'inn', 'idle', 'donk', 'angle', 'level',
-    'upgrading', 'upProgress', 'paused', 'prio', 'tier', 'unmet', 'cloth', 'needT', 'workerHome'];
+    'upgrading', 'upProgress', 'paused', 'prio', 'tier', 'unmet', 'cloth', 'needT', 'workerHome', 'isl', 'bld'];
   G.serialize = function () {
     const res = { ...st.res }, hqExtra = { idle: 0, donk: 0 };
     let builders = st.builders;
@@ -813,6 +1000,7 @@
       if (u.carry && u.load && G.RESOURCES[u.carry]) res[u.carry] += u.load;
       if (u.kind === 'donkey') hqExtra.donk++; else if (u.kind === 'builder') builders++; else hqExtra.idle++;
     }
+    if (st.ship) { hqExtra.idle += st.ship.people; builders += st.ship.builders; } // wer an Bord ist, bleibt zu Hause
     const buildings = st.buildings.map(b => {
       const o = {}; for (const k of B_KEYS) o[k] = b[k];
       if (b.worker && !b.workerHome && b.worker.tool) res.tools++; // war noch auf dem Weg (der Bewohner zählt oben als frei)
@@ -829,6 +1017,7 @@
       explored: Array.from(W.explored).join(''),
       road: [...W.road.keys()].filter(i => W.road[i]),
       cam: G.cam ? { x: G.cam.x, y: G.cam.y, z: G.cam.z } : null,
+      trade: st.trade, ship: st.ship ? { home: st.ship.home } : null,
     };
   };
   G.deserialize = function (d) {
@@ -855,9 +1044,11 @@
     st.animals = d.animals.map(a => ({ ...a, path: [], face: 1, anim: 0, timer: Math.random() * 3 }));
     if (G.ui) G.ui.quest = d.quest || 0;
     if (d.cam && G.cam) Object.assign(G.cam, d.cam);
+    st.trade = d.trade || {};
+    st.ship = null; const h = d.ship && st.buildings.find(b => b.id === d.ship.home); if (h) createShip(h);
     W.fogDirty = true; W.terrainDirty = true;
   };
-  const SAVE_KEY = 'inselsiedler-save-v1';
+  const SAVE_KEY = 'inselsiedler-save-v2'; // v2: größere Karte mit ferner Insel
   G.saveGame = function () {
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.serialize())); G.lastSave = new Date(); return true; } catch (e) { return false; }
   };
@@ -870,10 +1061,10 @@
   G.update = function (dt) {
     st.time += dt;
     for (const b of st.buildings) {
-      if (b.state === 'site' && !b.builder && st.builders > 0) assignBuilder(b);
-      else if (b.state === 'site' && !b.builder) b.status = 'Wartet auf einen Handwerker';
-      const def = G.BUILDINGS[b.type];
-      if (b.upgrading && !b.builder && st.builders > 0) assignBuilder(b);
+      if ((b.state === 'site' || b.upgrading) && !b.builder) {
+        assignBuilder(b);
+        if (!b.builder) b.status = b.isl !== st.hq.isl ? 'Wartet auf einen Handwerker (per Schiff)' : 'Wartet auf einen Handwerker';
+      }
     }
     // freie Arbeitsplätze besetzen – Betriebe mit Vorrang zuerst
     for (const b of st.buildings.filter(o => o.state === 'done' && G.BUILDINGS[o.type].job && !o.worker && !o.paused).sort((a, c) => (c.prio ? 1 : 0) - (a.prio ? 1 : 0))) {
@@ -895,6 +1086,8 @@
     for (const b of st.buildings) if (b.type === 'mill' && b.state === 'done') b.angle += dt * (b.working ? 2.6 : 0.3);
     updateAnimals(dt);
     updateHouses(dt);
+    updateShip(dt);
+    autoTrade(dt);
     updateNature(dt);
     updatePopulation(dt);
     for (const p of st.particles) { p.life -= dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; }

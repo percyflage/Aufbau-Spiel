@@ -109,6 +109,27 @@
   .card .recipe { margin: 2px 0; } .bad { color: #ff7a6a; } .okn { color: #a8f08a; }
   #info .btn.up { margin-top: 10px; min-height: 46px; font-size: 16px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
   #info .btn.up .cost { color: var(--paper); } #info .btn.up .cost.short { color: #ffd0c8; }
+  #alertChip { position: fixed; top: calc(62px + var(--safe-t)); right: 8px; display: flex; align-items: center; gap: 6px; max-width: 46vw; padding: 6px 10px;
+    font: 700 15px "Atkinson Hyperlegible", sans-serif; color: var(--paper); background: #7a2a1a; cursor: pointer; z-index: 2; }
+  #alertChip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #alertChip small { color: var(--gold); font-weight: 700; }
+  #minimap { position: fixed; left: 8px; bottom: calc(86px + var(--safe-b)); width: 148px; height: 76px; padding: 0; image-rendering: pixelated; background: #0c111d; cursor: pointer; }
+  body.sheet-open #minimap, body.sheet-open #alertChip { display: none; }
+  .orow { display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; align-items: center; width: 100%; padding: 6px; margin-bottom: 4px; text-align: left;
+    background: rgba(0,0,0,.18); border: 0; border-radius: 6px; color: var(--paper); font: 16px "Atkinson Hyperlegible", sans-serif; }
+  .orow img { width: 34px; height: 40px; object-fit: contain; image-rendering: pixelated; }
+  .orow b { font-family: "Pixelify Sans", sans-serif; } .orow small { display: block; font-size: 14px; color: #f6ecd2; }
+  .oal { display: flex; flex-direction: column; align-items: center; font-size: 12px; max-width: 90px; text-align: center; } .oal.ok { color: #a8f08a; font-size: 20px; }
+  #overview h3 { margin: 10px 0 4px; font-size: 17px; color: var(--gold); font-family: "Pixelify Sans", sans-serif; }
+  .thead, .trow { display: grid; grid-template-columns: 22px minmax(0, 1fr) 44px 44px 54px 54px; gap: 5px; align-items: center; }
+  .tname small img.ico { width: 13px; height: 13px; }
+  @media (max-width: 600px) { body.has-alert #quest { top: calc(108px + var(--safe-t)); } #alertChip { max-width: calc(100vw - 16px); } }
+  .thead { font-size: 12px; opacity: .85; text-align: center; } .trow { padding: 4px 0; border-bottom: 1px solid rgba(0,0,0,.2); }
+  .tname b { display: block; font-size: 15px; } .tname small { font-size: 13px; color: #f6ecd2; }
+  .trow .btn.small { min-height: 40px; padding: 4px; justify-content: center; font-size: 15px; }
+  .tauto { display: flex; flex-direction: column; font-size: 11px; align-items: center; }
+  .tauto input { width: 52px; min-height: 34px; font: 16px "Atkinson Hyperlegible", sans-serif; text-align: center; border-radius: 4px; border: 2px solid var(--wood-d); background: var(--paper); color: var(--ink); }
+  .shipbtn { width: 100%; justify-content: center; margin-top: 8px; }
+  .flow { display: block; font-size: 13px; }
   #info .ihead { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; padding-right: 44px; }
   #info .ihead b { font-size: 22px; display: block; } #info .ihead small { font-size: 17px; }
   #info .row { font-size: 18px; margin: 6px 0; line-height: 1.5; } #info .row small { font-size: 15px; }
@@ -126,6 +147,7 @@
 <div id="top">
   <div id="res"></div>
   <button id="speedBtn" class="panel topbtn" title="Spielgeschwindigkeit">1×</button>
+  <button id="listBtn" class="panel topbtn" title="Betriebsübersicht"></button>
   <button id="menuBtn" class="panel topbtn" title="Menü"></button>
 </div>
 
@@ -145,6 +167,21 @@
   <button id="menuClose" class="x">✕</button>
   <h2>Gebäude bauen</h2>
   <div id="cards"></div>
+</div>
+
+<button id="alertChip" class="panel hidden" title="Engpass – antippen springt zum Gebäude"></button>
+<canvas id="minimap" class="panel" title="Minikarte – antippen springt dorthin"></canvas>
+
+<div id="overview" class="sheet panel hidden">
+  <button id="overviewClose" class="x">✕</button>
+  <h2>Betriebsübersicht</h2>
+  <div id="overviewBody"></div>
+</div>
+
+<div id="tradeSheet" class="sheet panel hidden">
+  <button id="tradeClose" class="x">✕</button>
+  <h2>Markt</h2>
+  <div id="tradeBody"></div>
 </div>
 
 <div id="gameMenu" class="sheet panel hidden">

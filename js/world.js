@@ -9,6 +9,7 @@
     nature: new Map(),                // idx -> {kind:'tree'|'rock'|'bush', ...}
     buildingAt: new Int32Array(N * N).fill(-1),
     road: new Uint8Array(N * N),     // 1 = Straße
+    isl: new Uint8Array(N * N),      // Insel-Nummer (0 = Wasser, 1 = Hauptinsel, 2 = ferne Insel)
     fogDirty: true,
   });
   const OX = N * 16 + 16, OY = 16;
@@ -40,12 +41,23 @@
   }
 
   W.generate = function () {
-    const r = rng(G.CFG.SEED), n1 = valueNoise(r, 5), n2 = valueNoise(r, 11), c = N / 2;
+    // Hauptinsel: feste Lage und Größe (Rauschen auf 44er-Raster wie früher)
+    const r = rng(G.CFG.SEED), n1 = valueNoise(r, 5), n2s = valueNoise(r, 11), c = G.CFG.MAIN_C, M = 44;
+    const n2 = (x, y) => n2s(Math.min(1, x * N / M), Math.min(1, y * N / M));
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const d = Math.hypot((x + 0.5 - c) / (N * 0.42), (y + 0.5 - c) / (N * 0.42));
-      const h = 1 - d + (n1(x / N, y / N) - 0.5) * 0.55 + (n2(x / N, y / N) - 0.5) * 0.2;
+      let h = -1;
+      if (x < M && y < M) {
+        const d = Math.hypot((x + 0.5 - c) / G.CFG.MAIN_R, (y + 0.5 - c) / G.CFG.MAIN_R);
+        h = 1 - d + (n1(x / M, y / M) - 0.5) * 0.55 + (n2s(x / M, y / M) - 0.5) * 0.2;
+      }
       W.tiles[W.idx(x, y)] = h > 0.08 ? 2 : 0;
       W.variant[W.idx(x, y)] = Math.floor(r() * 4);
+    }
+    // Ferne Insel im Südosten
+    const ic = (W.isle2Center = [56, 50]);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const d = Math.hypot((x + 0.5 - ic[0]) / 9.5, (y + 0.5 - ic[1]) / 8) + (n1(x / N, y / N) - 0.5) * 0.5;
+      if (d < 1) W.tiles[W.idx(x, y)] = 2;
     }
     // Hauptquartier-Bereich garantiert Land
     W.hqPos = [Math.floor(c) - 3, Math.floor(c) - 1];
@@ -62,6 +74,10 @@
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++)
         if (!W.isLand(x + i, y + j)) { W.tiles[W.idx(x, y)] = 1; j = i = 2; }
     }
+    // kleines Goldgebirge auf der fernen Insel
+    const gc = [ic[0] + 3, ic[1] - 3], gold = [];
+    for (let y = gc[1] - 4; y <= gc[1] + 4; y++) for (let x = gc[0] - 4; x <= gc[0] + 4; x++)
+      if (W.isLand(x, y) && W.tiles[W.idx(x, y)] === 2 && Math.hypot((x + 0.5 - gc[0]) / 2.8, (y + 0.5 - gc[1]) / 2.3) < 1) { W.tiles[W.idx(x, y)] = 3; gold.push([x, y]); }
     // Gebirge im Norden (nur dort können Minen stehen)
     const mc = (W.mountainCenter = [W.hqPos[0] - 6, W.hqPos[1] - 9]), mtn = [];
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -69,7 +85,7 @@
       const d = Math.hypot((x + 0.5 - mc[0]) / 4.2, (y + 0.5 - mc[1]) / 3.4) + (n2(x / N, y / N) - 0.5) * 0.6;
       if (d < 1) { W.tiles[W.idx(x, y)] = 3; mtn.push([x, y]); }
     }
-    // Wald östlich des Hauptquartiers
+    // Wald östlich des Hauptquartiers (nur Hauptinsel)
     const fc = [W.hqPos[0] + 8, W.hqPos[1] + 1];
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       if (W.tiles[W.idx(x, y)] !== 2) continue;
@@ -90,6 +106,17 @@
       if (d < 3.6 && r() < (d < 2 ? 0.75 : 0.45)) W.nature.set(W.idx(x, y), { kind: 'rock', x, y, v: Math.floor(r() * 2), big: true, amount: 8 });
     }
     for (const n of W.nature.values()) if (n.kind === 'rock' && !n.amount) n.amount = 3;
+    // Natur der fernen Insel: Palmenwälder, Felsen, Goldadern
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (x < M && y < M) continue;
+      const i = W.idx(x, y); if (W.tiles[i] !== 2 || W.nature.has(i)) continue;
+      const dd = Math.hypot(x - ic[0] + 4, y - ic[1] - 2);
+      if (r() < (dd < 3.5 ? 0.5 : 0.1)) W.nature.set(i, { kind: 'tree', x, y, v: Math.floor(r() * 3), state: 'tree', t: 0 });
+      else if (r() < 0.04) W.nature.set(i, { kind: 'rock', x, y, v: Math.floor(r() * 2), amount: 4 });
+    }
+    gold.sort(() => r() - 0.5);
+    gold.forEach(([x, y], k) => W.nature.set(W.idx(x, y), k < 2 ? { kind: 'vein', res: 'gold', x, y, amount: G.CFG.VEIN_AMOUNT } : k < 6 ? { kind: 'peak', x, y, v: Math.floor(r() * 4) } : undefined));
+    for (const [k, v] of W.nature) if (!v) W.nature.delete(k);
     // Erz- und Kohleadern sowie Felsspitzen im Gebirge
     mtn.sort(() => r() - 0.5);
     let ore = 0, coal = 0;
@@ -102,6 +129,56 @@
         if (r() < (inner ? 0.5 : 0.12)) W.nature.set(i, { kind: 'peak', x, y, v: Math.floor(r() * 4) });
       }
     }
+    W.computeIslands();
+  };
+
+  // Inseln nummerieren (Flutfüllung über Land) und Anlegestelle der fernen Insel bestimmen
+  W.computeIslands = function () {
+    W.isl.fill(0);
+    let id = 0;
+    const seeds = [W.hqPos, W.isle2Center].concat([...Array(N * N).keys()].map(i => [i % N, (i / N) | 0]));
+    for (const [sx, sy] of seeds) {
+      if (!W.isLand(sx, sy) || W.isl[W.idx(sx, sy)]) continue;
+      id++;
+      const stack = [[sx, sy]]; W.isl[W.idx(sx, sy)] = id;
+      while (stack.length) {
+        const [x, y] = stack.pop();
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+          const nx = x + i, ny = y + j;
+          if (W.isLand(nx, ny) && !W.isl[W.idx(nx, ny)]) { W.isl[W.idx(nx, ny)] = id; stack.push([nx, ny]); }
+        }
+      }
+    }
+    // Anlegestelle: Küstenfeld der fernen Insel, das der Hauptinsel am nächsten liegt
+    let best = null, bd = Infinity;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (W.isl[W.idx(x, y)] !== 2 || W.tiles[W.idx(x, y)] === 3 || W.nature.has(W.idx(x, y))) continue;
+      if (!W.isLand(x, y + 1) || W.isl[W.idx(x, y + 1)] !== 2) continue;
+      if (!W.waterNeighbor(x, y)) continue;
+      const d = Math.hypot(x - G.CFG.MAIN_C, y - G.CFG.MAIN_C);
+      if (d < bd) { bd = d; best = [x, y]; }
+    }
+    W.isle2Dock = best;
+  };
+  W.islandAt = (x, y) => (W.inside(x, y) ? W.isl[W.idx(x, y)] : 0);
+  W.waterNeighbor = (x, y) => [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([dx, dy]) => [x + dx, y + dy]).find(([a, b]) => W.isWater(a, b)) || null;
+  // Weg übers Wasser (8 Richtungen, Breitensuche) von Wasserfeld zu Wasserfeld
+  W.findSeaPath = function (sx, sy, gx, gy) {
+    const prev = new Int32Array(N * N).fill(-2), q = [W.idx(sx, sy)], goal = W.idx(gx, gy);
+    prev[q[0]] = -1;
+    for (let h = 0; h < q.length; h++) {
+      const cur = q[h]; if (cur === goal) break;
+      const cx = cur % N, cy = (cur / N) | 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const nx = cx + i, ny = cy + j;
+        if (!W.isWater(nx, ny) || prev[W.idx(nx, ny)] !== -2) continue;
+        if (i && j && (!W.isWater(cx + i, cy) || !W.isWater(cx, cy + j))) continue;
+        prev[W.idx(nx, ny)] = cur; q.push(W.idx(nx, ny));
+      }
+    }
+    if (prev[goal] === -2) return null;
+    const path = []; for (let i = goal; i >= 0; i = prev[i]) path.push([i % N + 0.5, ((i / N) | 0) + 0.5]);
+    return path.reverse();
   };
 
   // ---------- Nebel ----------

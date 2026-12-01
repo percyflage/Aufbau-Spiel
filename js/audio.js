@@ -5,6 +5,7 @@
   G.unlockAudio = () => {
     if (!ac) try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* kein Audio */ }
     if (ac && ac.state === 'suspended') ac.resume();
+    if (ac && M.on) M.start();
   };
   function tone(freq, dur, type = 'square', vol = 0.08, slide = 0) {
     const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
@@ -32,6 +33,43 @@
     splash: () => { noise(0.3, 0.3, 1200); tone(500, 0.15, 'sine', 0.05, 300); },
     click: () => tone(700, 0.03, 'square', 0.03),
     error: () => tone(160, 0.15, 'sawtooth', 0.05),
+  };
+  // ---------- Hintergrundmusik: ruhige Laute-Melodie mit Begleitung (prozedural) ----------
+  const M = (G.music = { on: true, timer: null, next: 0, step: 0, gain: null });
+  try { const v = localStorage.getItem('inselsiedler-music'); if (v === '0') M.on = false; } catch (e) { /* egal */ }
+  const NOTE = n => 220 * Math.pow(2, n / 12); // n Halbtöne über A3
+  const CHORDS = [[3, 7, 10], [0, 3, 7], [-4, 0, 3], [-2, 2, 5]]; // C, Am, F, G
+  const SCALE = [3, 5, 7, 10, 12, 15, 17, 19]; // C-Dur-Pentatonik
+  let mel = 4;
+  function pluck(f, t, dur, vol, type = 'triangle') {
+    const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
+    o.type = type; o.frequency.setValueAtTime(f, t); lp.type = 'lowpass'; lp.frequency.value = 1800;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp).connect(g).connect(M.gain); o.start(t); o.stop(t + dur + 0.05);
+  }
+  function schedule() {
+    if (!ac || !M.on || ac.state !== 'running') return;
+    const beat = 0.42; // ca. 72 Schläge pro Minute, Achtel
+    while (M.next < ac.currentTime + 0.6) {
+      const t = M.next, bar = Math.floor(M.step / 8) % 4, chord = CHORDS[bar], pos = M.step % 8;
+      if (pos === 0) { for (const n of chord) pluck(NOTE(n - 12), t, beat * 7.5, 0.05, 'sine'); pluck(NOTE(chord[0] - 24), t, beat * 4, 0.07, 'sine'); }
+      if (pos === 4) pluck(NOTE(chord[0] - 24), t, beat * 3.5, 0.05, 'sine');
+      if (pos % 2 === 0 || Math.random() < 0.3) { // Melodie wandert über die Pentatonik
+        if (Math.random() < 0.8) { mel = Math.max(0, Math.min(SCALE.length - 1, mel + (Math.random() < 0.5 ? -1 : 1) * (Math.random() < 0.7 ? 1 : 2))); pluck(NOTE(SCALE[mel]), t, beat * 2.2, 0.06); }
+      }
+      M.next += beat; M.step++;
+    }
+  }
+  M.start = () => {
+    if (!ac || M.timer) return;
+    M.gain = ac.createGain(); M.gain.gain.value = 0.35; M.gain.connect(ac.destination);
+    M.next = ac.currentTime + 0.1; M.timer = setInterval(schedule, 200);
+  };
+  M.toggle = () => {
+    M.on = !M.on;
+    try { localStorage.setItem('inselsiedler-music', M.on ? '1' : '0'); } catch (e) { /* egal */ }
+    if (M.gain) M.gain.gain.value = M.on ? 0.35 : 0;
+    if (M.on) { M.start(); M.next = ac ? ac.currentTime + 0.1 : 0; }
   };
   G.sfx = name => { if (!G.muted && ac && ac.state === 'running' && FX[name]) FX[name](); };
 })();

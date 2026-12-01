@@ -64,7 +64,28 @@ Jedes Gebäude wird von einem Handwerker gebaut (Fundament → Gerüst → Haus)
 **Lager ausbauen:** Hauptquartier und Lagerhäuser haben 3 Stufen. Jede Stufe erhöht den Platz pro Rohstoff und die Wohnplätze
 (HQ: 40/80/120 Platz, 15/20/25 Wohnplätze; Lagerhaus: 30/60/90 Platz, je 5 Wohnplätze). Ist das Lager voll, bleiben Waren an den Betrieben liegen.
 
-Im Baumenü sind die Gebäude in vier Kategorien sortiert: **Baumaterial**, **Nahrung**, **Wohnen & Waren**, **Lager & Transport**.
+Im Baumenü sind die Gebäude in fünf Kategorien sortiert: **Baumaterial**, **Nahrung**, **Wohnen & Waren**, **Lager & Transport**, **Militär**.
+
+**Übersicht:** Oben rechts zeigt ein roter Hinweis den wichtigsten Engpass (z. B. „Kein Werkzeug“, „Lager voll“, „Träger knapp“) –
+antippen springt zum Gebäude, mehrmals antippen geht die Hinweise durch. Der Listen-Knopf öffnet die **Betriebsübersicht** aller Gebäude
+mit Status und Warnsymbol. Unten links zeigt die **Minikarte** Inseln, Nebel, Gebäude und den sichtbaren Ausschnitt (antippen springt hin).
+Das Lager-Fenster zeigt für jeden Rohstoff, wie viel **pro Minute hergestellt und verbraucht** wird.
+
+**Wachturm (Militär):** sieht 13 Felder weit; sein Späher läuft zu unerforschtem Land der eigenen Insel und deckt den Nebel auf.
+
+**Ferne Insel:** Im Südosten liegt eine zweite Insel mit Goldadern. Ein **Hafen** (nur an der Küste) bringt ein Schiff.
+Die **Expedition** (3 Bewohner, 1 Handwerker, 8 Holz, 2 Werkzeug) gründet dort ein **Kontor** (Hafen + Lager + 4 Wohnplätze).
+Danach kannst du auf der Insel bauen: **Gewürzplantage** und **Goldmine** gibt es nur dort. Fehlen dort Handwerker oder Arbeiter,
+bringt das Schiff automatisch welche; im Hafen kann man auch von Hand übersetzen. Der Warenvorrat ist für beide Inseln gemeinsam.
+
+**Kaufleute:** Ein Bürgerhaus steigt mit Stoff und Gewürzen (zusätzlich zu Brot, Käse/Fleisch, Bier) und 2 Gold zum **Kaufmannshaus**
+auf: 8 Plätze, zahlt bei jeder Bedarfsrunde 2 Gold Steuern.
+
+**Markt:** Je Rohstoff 5 Stück verkaufen (Preis in Gold) oder kaufen (doppelter Preis). Automatik: Grenzen „ab“ (darüber verkaufen)
+und „bis“ (darunter kaufen) werden alle 10 s geprüft.
+
+**Atmosphäre:** Tag-Nacht-Wechsel (5 min) mit Fensterlichtern, leise Hintergrundmusik (im Menü abschaltbar), Vogelschwärme,
+springende Fische, Rauch aus Häusern und Betrieben.
 
 **Werkzeug:** Jeder neue Arbeiter braucht beim Einzug 1 Werkzeug (Start: 8) – außer dem Fischer. Beim Abriss kommt es zurück ins Lager.
 **Gebirge:** Im Norden liegt ein Gebirge mit je 3 Erz- und Kohleadern. Minen gehen nur dort und brauchen Nahrung.
@@ -88,7 +109,7 @@ Liegt genug Nahrung im Lager (in Brot gerechnet: halb so viel wie Arbeiter + 3),
 
 **Abriss:** Baustellen geben die vollen Kosten zurück, fertige Gebäude die Hälfte. Der Arbeiter kehrt als freier Bewohner ins Hauptquartier zurück, die Felder einer Farm verschwinden.
 
-26 Aufgaben führen durch das Spiel.
+32 Aufgaben führen durch das Spiel.
 
 ## Aufbau des Codes
 
@@ -112,4 +133,4 @@ Alle Grafiken und Sounds werden beim Start im Code erzeugt. Es gibt keine extern
 - Neuer Rohstoff: Eintrag in `G.RESOURCES` und ein Icon in `S.icons`.
 - Neue Aufgabe: Eintrag in `G.QUESTS`.
 - Neuer Beruf: Eintrag in `G.JOBS` (`entities.js`) mit `find`, `hit`, `finish`.
-- Ideen: Erkundung, Jahreszeiten, Seefahrt, Militär.
+- Ideen: Jahreszeiten, Gebietsgrenzen durch Wachtürme, Gegner und Soldaten, eigener Warenvorrat je Insel.

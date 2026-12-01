@@ -88,10 +88,12 @@
   function drawBuilding(b) {
     const [tx, ty] = W.tileTop(b.x, b.y);
     if (b.state === 'done') {
-      spr(S.buildings[b.type === 'house' && b.tier === 2 ? 'house2' : b.type === 'warehouse' && b.level > 1 ? 'warehouse' + b.level : b.type], tx, ty);
+      spr(S.buildings[b.type === 'house' && b.tier > 1 ? 'house' + b.tier : b.type === 'warehouse' && b.level > 1 ? 'warehouse' + b.level : b.type], tx, ty);
       if (b.type === 'hq') drawFlag(tx + S.flagTop[0], ty + S.flagTop[1]);
       if (b.type === 'mill') drawBlades(tx + S.millHub[0], ty + S.millHub[1], b.angle);
-      if (b.type !== 'hq' && b.workerHome && b.worker && b.worker.hidden) drawSmoke(b, tx, ty);
+      // Rauch: Hauptquartier, bewohnte Häuser und arbeitende Betriebe
+      if (b.type === 'hq') drawSmoke(b, tx - 4, ty - 24);
+      else if (b.type === 'house' || (b.workerHome && b.worker && b.worker.hidden) || b.working) drawSmoke(b, tx - (b.tier > 1 ? 6 : 0), ty - (b.tier > 1 ? 10 : 0));
       if (b.type === 'hq' && b.level >= 2) { const [ax, ay] = W.toWorld(b.x + b.size + 0.05, b.y + 0.15); spr(S.annex, ax, ay); }
       if (b.type === 'hq' && b.level >= 3) { const [ax, ay] = W.toWorld(b.x + b.size + 0.35, b.y - 0.3); spr(S.tower, ax, ay); }
       if (b.prio) { const img = S.iconImg.star, sp = S.buildings[b.type]; if (img.complete) ctx.drawImage(img, Math.round(tx + 6), Math.round(ty - sp.ay + 2)); }
@@ -137,6 +139,17 @@
       }
     }
     ctx.fillStyle = '#2a1a0c'; ctx.fillRect(Math.round(hx) - 1, Math.round(hy) - 1, 3, 3);
+  }
+  function drawShip(sh) {
+    const [wx, wy] = W.toWorld(sh.x, sh.y), bob = Math.round(Math.sin(sh.anim * 2.2));
+    ctx.fillStyle = 'rgba(10,30,60,0.35)'; ctx.beginPath(); ctx.ellipse(Math.round(wx), Math.round(wy + 2), 14, 4, 0, 0, Math.PI * 2); ctx.fill();
+    const s = S.ship;
+    if (sh.face < 0) { ctx.save(); ctx.translate(Math.round(wx), 0); ctx.scale(-1, 1); ctx.drawImage(s.c, -s.ax, Math.round(wy - s.ay + bob)); ctx.restore(); }
+    else ctx.drawImage(s.c, Math.round(wx - s.ax), Math.round(wy - s.ay + bob));
+    if (sh.people + sh.builders > 0) { // Passagiere an Deck
+      for (let i = 0; i < Math.min(4, sh.people + sh.builders); i++) { ctx.fillStyle = i < sh.builders ? '#e8b830' : '#5b3a1e'; ctx.fillRect(Math.round(wx - 8 + i * 4), Math.round(wy - 10 + bob), 2, 2); }
+    }
+    if (sh.path.length && Math.floor(sh.anim * 6) % 2 === 0) { ctx.fillStyle = 'rgba(230,245,255,0.8)'; ctx.fillRect(Math.round(wx - 14 * sh.face), Math.round(wy + 1), 3, 1); }
   }
   function drawSmoke(b, tx, ty) {
     for (let i = 0; i < 3; i++) {
@@ -205,6 +218,68 @@
   const okDia = S.diamond('#7dff7a', 1), badDia = S.diamond('#ff5a5a', 1);
   const okDias = { 1: okDia, 2: S.diamond('#7dff7a', 2) }, badDias = { 1: badDia, 2: S.diamond('#ff5a5a', 2) };
 
+  // ---------- Leben: Vögel und springende Fische ----------
+  const life = { birds: [], birdT: 5, fishT: 2, last: 0 };
+  function updateLife() {
+    const dt = Math.max(0, Math.min(0.5, st.time - life.last)); life.last = st.time;
+    const [vw, vh] = G.viewSize(), [x0, y0] = G.screenToWorld(0, 0), [x1, y1] = G.screenToWorld(vw, vh);
+    life.birdT -= dt;
+    if (life.birdT <= 0) { // Schwarm fliegt quer durchs Bild
+      life.birdT = 12 + Math.random() * 20;
+      const dir = Math.random() < 0.5 ? 1 : -1, y = y0 + Math.random() * (y1 - y0) * 0.6, n = 3 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) life.birds.push({ x: (dir > 0 ? x0 - 20 : x1 + 20) - dir * i * 9, y: y + (i % 2) * 6 + i * 2, vx: dir * 26, vy: -2 + Math.random() * 4, f: Math.random() * 6 });
+    }
+    for (const b of life.birds) { b.x += b.vx * dt; b.y += b.vy * dt; b.f += dt * 8; }
+    life.birds = life.birds.filter(b => b.x > x0 - 60 && b.x < x1 + 60);
+    life.fishT -= dt;
+    if (life.fishT <= 0) { // ein Fisch springt in sichtbarem Wasser
+      life.fishT = 1.5 + Math.random() * 3;
+      for (let k = 0; k < 20; k++) {
+        const [tx, ty] = W.toTile(x0 + Math.random() * (x1 - x0), y0 + Math.random() * (y1 - y0));
+        if (!W.isWater(tx, ty) || !W.isExplored(tx, ty)) continue;
+        const [wx, wy] = W.toWorld(tx + 0.5, ty + 0.5), dir = Math.random() < 0.5 ? 1 : -1;
+        for (let i = 0; i < 3; i++) st.particles.push({ x: wx + i * dir, y: wy, vx: dir * 14, vy: -34, col: i ? '#9fb6c8' : '#e08a40', life: 0.9, max: 0.9, g: 75 });
+        for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; st.particles.push({ x: wx, y: wy, vx: Math.cos(a) * 9, vy: Math.sin(a) * 4, col: '#d8f0ff', life: 0.6, max: 0.6, g: 0 }); }
+        break;
+      }
+    }
+  }
+  function drawBirds() {
+    for (const b of life.birds) {
+      const img = S.bird[Math.floor(b.f) % 2];
+      if (b.vx < 0) { ctx.save(); ctx.translate(Math.round(b.x), 0); ctx.scale(-1, 1); ctx.drawImage(img, 0, Math.round(b.y)); ctx.restore(); }
+      else ctx.drawImage(img, Math.round(b.x), Math.round(b.y));
+    }
+  }
+  // ---------- Tag und Nacht ----------
+  G.darkness = () => { // 0 = Mittag, bis 0.55 = tiefe Nacht
+    // Nacht nimmt etwa ein Drittel des Tages ein, mit Dämmerung davor und danach
+    const ph = (st.time / G.CFG.DAY_LENGTH) % 1, c = Math.cos(ph * Math.PI * 2), b = Math.max(0, Math.min(1, (c + 0.45) / 0.35));
+    return (1 - b) * 0.55;
+  };
+  G.isNight = () => G.darkness() > 0.25;
+  function drawNight(z) {
+    const a = G.darkness(); if (a < 0.02) return;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = `rgba(10,16,48,${a})`; ctx.fillRect(0, 0, cvs.width, cvs.height);
+    ctx.restore();
+    if (a < 0.18) return;
+    // warme Fensterlichter
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const k = Math.min(1, (a - 0.18) / 0.25);
+    for (const b of st.buildings) {
+      if (b.state !== 'done' || !W.explored[W.idx(b.x, b.y)]) continue;
+      const lit = b.type === 'house' || G.BUILDINGS[b.type].storage || b.workerHome || b.type === 'watchtower';
+      if (!lit) continue;
+      const [wx, wy] = W.toWorld(b.x + b.size * 0.75, b.y + b.size), r = 10 + b.size * 6;
+      const g = ctx.createRadialGradient(wx, wy - 8, 0, wx, wy - 8, r);
+      g.addColorStop(0, `rgba(255,190,90,${0.55 * k})`); g.addColorStop(1, 'rgba(255,160,60,0)');
+      ctx.fillStyle = g; ctx.fillRect(wx - r, wy - 8 - r, r * 2, r * 2);
+      ctx.fillStyle = `rgba(255,220,140,${0.9 * k})`; ctx.fillRect(Math.round(wx - 3), Math.round(wy - 10), 2, 2); ctx.fillRect(Math.round(wx + 2), Math.round(wy - 12), 2, 2);
+    }
+    ctx.restore();
+  }
+
   G.render = function () {
     if (W.terrainDirty) W.buildTerrain();
     if (W.fogDirty) W.buildFog();
@@ -256,8 +331,9 @@
     for (const b of st.buildings) list.push([b.x + b.y + b.size, 1, b]);
     for (const u of st.units) if (!u.hidden) list.push([u.x + u.y + 0.01, 2, u]);
     for (const a of st.animals) if (W.explored[W.idx(Math.floor(a.x), Math.floor(a.y))]) list.push([a.x + a.y, 3, a]);
+    if (st.ship) list.push([st.ship.x + st.ship.y, 4, st.ship]);
     list.sort((a, b) => a[0] - b[0]);
-    for (const [, k, o] of list) k === 0 ? drawNature(o) : k === 1 ? drawBuilding(o) : k === 2 ? drawPerson(o) : drawCritter(o);
+    for (const [, k, o] of list) k === 0 ? drawNature(o) : k === 1 ? drawBuilding(o) : k === 2 ? drawPerson(o) : k === 3 ? drawCritter(o) : drawShip(o);
 
     if (pl && pl.x != null) { // Bau-Vorschau
       const [tx, ty] = W.tileTop(pl.x, pl.y);
@@ -269,6 +345,8 @@
       ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);
     }
     ctx.globalAlpha = 1;
+    updateLife(); drawBirds();
+    drawNight(z);
 
     // Schwebende Texte (Bildschirmkoordinaten)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
